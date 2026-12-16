@@ -22,7 +22,10 @@ require_once __DIR__ . '/includes/Config.php';
 require_once __DIR__ . '/includes/Schema.php';
 require_once __DIR__ . '/includes/Direct.php';
 require_once __DIR__ . '/includes/Read.php';
+require_once __DIR__ . '/includes/Ordering.php';
 require_once __DIR__ . '/includes/functions.php';
 
 add_action( 'plugins_loaded', static fn () => LVC\schema()->ensure(), 1 );
 add_filter( 'the_posts', static fn ( $posts ) => LVC\reader()->prime( $posts ), 10, 1 );
+add_action( 'pre_get_posts', static fn ( WP_Query $query ) => LVC\ordering()->tag( $query ) );
+add_filter( 'posts_clauses', static fn ( array $clauses, WP_Query $query ) => LVC\ordering()->clauses( $clauses, $query ), 10, 2 );

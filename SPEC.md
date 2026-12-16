@@ -76,7 +76,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T3 | x | schema install on `plugins_loaded`, generated column or fallback; test: create, rerun, forced `CREATE` failure leaves version unset (acceptance 1, part) | V5,V15,C7,I.schema |
 | T4 | x | `direct` backend: `INSERT ... ON DUPLICATE KEY UPDATE views = views + 1` | V5,V8 |
 | T5 | x | read: `lvc_get_post_views()` + `the_posts` priming | V3,V19,I.read |
-| T6 | . | ordering: `orderby=post_views` + `lvc_bucket` query var (acceptance 6, 7) | V3,V13,V14,I.query |
+| T6 | x | ordering: `orderby=post_views` + `lvc_bucket` query var (acceptance 6, 7) | V3,V13,V14,I.query |
 | T7 | . | REST endpoint: validation, bot filter, 204/404, one buffer write (acceptance 2, 10) | V1,V2,V6,V7,V8,V17,I.rest |
 | T8 | . | beacon script; browser test behind page cache (acceptance 9) | V1,V18,I.beacon |
 | T9 | . | `redis` backend: own db, checked `SELECT`, exceptions → `direct` (acceptance 4, 5) | V8,V9,C6,C13,I.redis |
