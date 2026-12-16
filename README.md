@@ -8,6 +8,8 @@ A WordPress plugin that counts views of single posts and ranks posts by them, bu
 - **No postmeta writes.** Counting a view does not invalidate WordPress's cached query results.
 - **No `GROUP BY`.** Ordering by views adds one `LEFT JOIN` and nothing else.
 
+> **Status: 0.1.0, early release.** Fully tested in Docker (PHPUnit, WP-CLI and browser tests), but not yet used in production. The Powerkit adapter has not yet been tested against a real Powerkit install. Please report problems in the issue tracker.
+
 It counts lifetime totals only. There is no daily or monthly history, no reports in wp-admin, no unique-visitor de-duplication and no multisite network activation.
 
 Requirements: PHP 8.1+, WordPress 6.4+, single site. MySQL 5.7+ or MariaDB 10.2+ is recommended (older servers work, see [Data](#data)). Redis is optional and needs the phpredis extension.
@@ -236,4 +238,6 @@ composer test:browser  # Playwright: beacon behind a page cache, ajax mode with 
 
 ## License
 
-GPL-2.0-or-later
+Copyright (C) 2026 Opendream.
+
+Licensed under the GNU General Public License, version 2 or (at your option) any later version. See [LICENSE](LICENSE).
