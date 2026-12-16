@@ -13,7 +13,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - C3: lifetime totals only. No per-day/week/month history, no wp-admin reports or charts, no unique-visitor de-duplication, no rate limiting.
 - C4: v1 buffer backends: `redis` and `direct`. `apcu` dropped; `file` and CSV import in v1.1 (REQUIREMENTS.md "Out of scope").
 - C5: config by constants only, no settings page: `LVC_BACKEND` (`redis`|`direct`), `LVC_ENDPOINT` (`rest`|`ajax`, default `rest`), `LVC_REDIS_DB` (default 15), `LVC_FLUSH_INTERVAL` (seconds, default 300), `LVC_POST_TYPES` (comma list, default `post`). Unset `LVC_BACKEND` → `redis` when the `Redis` class exists and a host is configured, else `direct`.
-- C6: Redis connection from `LVC_REDIS_HOST`, `LVC_REDIS_PORT`, `LVC_REDIS_PASSWORD`, falling back to `WP_REDIS_HOST`, `WP_REDIS_PORT`, `WP_REDIS_PASSWORD`. phpredis only.
+- C6: Redis connection from `LVC_REDIS_HOST`, `LVC_REDIS_PORT`, `LVC_REDIS_PASSWORD`, falling back to `WP_REDIS_HOST`, `WP_REDIS_PORT`, `WP_REDIS_PASSWORD`. phpredis only. Object-cache db = `WP_REDIS_DATABASE` (default 0), read only for the V21 check.
 - C7: table `{prefix}lite_view_counts`, name overridable by `LVC_TABLE`. Columns `post_id` bigint unsigned PK, `initial_value` bigint unsigned default 0, `views` bigint unsigned default 0, `total` = `initial_value + views` stored generated + indexed (MySQL 5.7+ / MariaDB 10.2+). Older server → `total` plain indexed column kept by every write (V5).
 - C8: batch insert uses `ON DUPLICATE KEY UPDATE views = views + VALUES(views)`. One statement for all servers; MySQL 8.0.20+ deprecation warning accepted.
 - C9: known gap: anyone can POST to the endpoint and inflate counts. Accepted for a display counter.
@@ -67,6 +67,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - V18: beacon fires at most once per post per tab; never for logged-in users, previews, or `navigator.webdriver`; still fires on a page served from a full-page cache.
 - V19: counts for all posts of a query load in ≤ 1 `SELECT ... WHERE post_id IN (...)` (`the_posts` filter, per-request static cache).
 - V20: uninstall keeps the table unless `LVC_DROP_TABLE_ON_UNINSTALL` is true.
+- V21: `WP_REDIS_HOST` set, resolved LVC host + port equal to `WP_REDIS_HOST` + `WP_REDIS_PORT` (default 6379), and `LVC_REDIS_DB` equal to the object-cache db (C6) → backend `direct`, `direct_reason` names the clash. No Redis connection made.
 
 ## §T
 
@@ -88,6 +89,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T14 | . | uninstall | V20,I.uninstall |
 | T15 | . | Powerkit adapter: top `N + 20` ids in a 15-min transient keyed on widget args (relative time frames as text), `post__in` + `orderby=post__in`, exclusions in PHP, uncached fallback when exclusions use up the list | C15,C18,I.powerkit |
 | T16 | . | README: config constants, system cron, Redis policy and db 0 hosts, double-count limit, theme migration, widget time frames, `get_posts()` ordering limit, rollout lessons | C10,C12,C13,C15,C16,C19 |
+| T17 | . | object-cache db guard: `LVC_REDIS_DB` clash with the object-cache db on the same server → `direct` with reason; test clash, other db, other host | V9,V21,C6 |
 
 ## §B
 
