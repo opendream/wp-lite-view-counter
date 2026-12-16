@@ -1,0 +1,4 @@
+/vendor/
+/wordpress/
+/.planning/
+/.phpunit.result.cache
