@@ -26,6 +26,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - C16: theme compat = docs only: themes switch `class_exists('Post_Views_Counter')` / `pvc_get_post_views()` to `function_exists('lvc_get_post_views')`. Never define a fake `Post_Views_Counter` class. Themes keep their own display rules (e.g. Overflow's `csco_minimum_views` hides counts below N); core has no display threshold.
 - C17: test harness: Docker Compose with PHP 8.1 + phpredis, MySQL 8.0, Redis 7; PHPUnit via `wp-phpunit/wp-phpunit`. Verification command `composer test`. Browser checks (T8, T11) via Playwright against a WordPress container with a page-cache plugin.
 - C18: adapters live in their own files under `adapters/`; core never names a theme or widget plugin.
+- C19: known limit: `orderby=post_views` works through `posts_clauses`, which WordPress skips when `suppress_filters` is true (`get_posts()` default) → those queries sort by date. Callers use `WP_Query`, or `get_posts()` with `'suppress_filters' => false`. Documented. Reference site unaffected: every view-ordered query there is `WP_Query`.
 
 ## §I
 
@@ -86,7 +87,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T13 | . | WP-CLI: `status`, `flush`, `import pvc` | I.cli,C13 |
 | T14 | . | uninstall | V20,I.uninstall |
 | T15 | . | Powerkit adapter: top `N + 20` ids in a 15-min transient keyed on widget args (relative time frames as text), `post__in` + `orderby=post__in`, exclusions in PHP, uncached fallback when exclusions use up the list | C15,C18,I.powerkit |
-| T16 | . | README: config constants, system cron, Redis policy and db 0 hosts, double-count limit, theme migration, widget time frames, rollout lessons | C10,C12,C13,C15,C16 |
+| T16 | . | README: config constants, system cron, Redis policy and db 0 hosts, double-count limit, theme migration, widget time frames, `get_posts()` ordering limit, rollout lessons | C10,C12,C13,C15,C16,C19 |
 
 ## §B
 
