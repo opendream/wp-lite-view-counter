@@ -19,3 +19,6 @@ tests_add_filter(
 );
 
 require $lvc_tests_dir . '/includes/bootstrap.php';
+
+// The counts table outlives test runs; start every run from an empty one.
+$GLOBALS['wpdb']->query( 'TRUNCATE TABLE `' . LVC\schema()->table() . '`' );

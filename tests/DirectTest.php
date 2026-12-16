@@ -26,8 +26,9 @@ final class DirectTest extends WP_UnitTestCase {
 	public function tear_down(): void {
 		ini_set( 'error_log', $this->old_log );
 		@unlink( $this->log_file );
-		$this->drop_probe();
+		// Roll back first: DDL commits the open transaction, which would keep this test's rows.
 		parent::tear_down();
+		$this->drop_probe();
 	}
 
 	private function drop_probe(): void {
