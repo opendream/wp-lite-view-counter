@@ -23,6 +23,7 @@ require_once __DIR__ . '/includes/Schema.php';
 require_once __DIR__ . '/includes/Direct.php';
 require_once __DIR__ . '/includes/RedisBuffer.php';
 require_once __DIR__ . '/includes/Recorder.php';
+require_once __DIR__ . '/includes/Flusher.php';
 require_once __DIR__ . '/includes/Read.php';
 require_once __DIR__ . '/includes/Ordering.php';
 require_once __DIR__ . '/includes/Endpoint.php';
@@ -34,4 +35,8 @@ add_filter( 'the_posts', static fn ( $posts ) => LVC\reader()->prime( $posts ), 
 add_action( 'pre_get_posts', static fn ( WP_Query $query ) => LVC\ordering()->tag( $query ) );
 add_action( 'rest_api_init', static fn () => LVC\endpoint()->register_rest() );
 add_action( 'wp_footer', static fn () => LVC\beacon()->print() );
+add_filter( 'cron_schedules', static fn ( $schedules ) => LVC\cron_schedules( (array) $schedules ) );
+add_action( 'init', static fn () => LVC\schedule_flush() );
+add_action( 'lvc_flush', static fn () => LVC\flusher()->flush() );
+register_deactivation_hook( __FILE__, static fn () => wp_clear_scheduled_hook( 'lvc_flush' ) );
 add_filter( 'posts_clauses', static fn ( array $clauses, WP_Query $query ) => LVC\ordering()->clauses( $clauses, $query ), 10, 2 );
