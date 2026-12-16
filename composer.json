@@ -23,6 +23,11 @@
     "test:in-container": [
       "@composer install --no-interaction --no-progress",
       "phpunit"
+    ],
+    "test:browser": [
+      "Composer\\Config::disableProcessTimeout",
+      "npm install --no-audit --no-fund",
+      "npm run test:browser"
     ]
   }
 }

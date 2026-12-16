@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "name": "wp-lite-view-counter-browser-tests",
+  "scripts": {
+    "test:browser": "tests/browser/setup.sh && playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.0"
+  }
+}
