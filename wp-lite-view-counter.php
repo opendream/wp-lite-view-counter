@@ -33,6 +33,12 @@ require_once __DIR__ . '/includes/Uninstaller.php';
 require_once __DIR__ . '/includes/Cli.php';
 require_once __DIR__ . '/includes/functions.php';
 
+// Integrations with themes and widget plugins (C18); each hooks only its own filters.
+foreach ( glob( __DIR__ . '/adapters/*.php' ) ?: array() as $lvc_adapter ) {
+	require_once $lvc_adapter;
+}
+unset( $lvc_adapter );
+
 add_action( 'plugins_loaded', static fn () => LVC\schema()->ensure(), 1 );
 add_filter( 'the_posts', static fn ( $posts ) => LVC\reader()->prime( $posts ), 10, 1 );
 add_action( 'pre_get_posts', static fn ( WP_Query $query ) => LVC\ordering()->tag( $query ) );
