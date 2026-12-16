@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Plugin removal (I.uninstall). Keeps every count unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20).
  *

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Reads display counts (I.read) from MySQL only (C11).
  *

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Resolves plugin settings from constants (C5, C6) and filters (I.filters).
  *

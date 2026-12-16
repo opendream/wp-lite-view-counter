@@ -27,6 +27,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - C17: test harness: Docker Compose with PHP 8.1 + phpredis, MySQL 8.0, Redis 7; PHPUnit via `wp-phpunit/wp-phpunit`. Verification command `composer test`. Browser checks (T8, T11) via Playwright against a WordPress container with a page-cache plugin.
 - C18: adapters live in their own files under `adapters/`; core never names a theme or widget plugin.
 - C19: known limit: `orderby=post_views` works through `posts_clauses`, which WordPress skips when `suppress_filters` is true (`get_posts()` default) → those queries sort by date. Callers use `WP_Query`, or `get_posts()` with `'suppress_filters' => false`. Documented. Reference site unaffected: every view-ordered query there is `WP_Query`.
+- C20: known limit: Redis unreachable by dropped packets (not refused) → each view waits up to connect timeout (`RedisBuffer::TIMEOUT`, 1 s), then goes `direct` (V9), one `error_log` line per view. Failure remembered per request only: no cross-request memory, since V2 forbids option writes per view. Accepted v1, documented. Cross-request circuit breaker = v1.1 design item (pre-release review 2026-12-16).
 
 ## §I
 

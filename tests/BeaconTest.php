@@ -58,6 +58,18 @@ final class BeaconTest extends WP_UnitTestCase {
 		}
 	}
 
+	public function test_endpoint_url_cannot_close_the_script_tag(): void {
+		$evil = 'http://example.org/wp-json/lvc/v1/views/7?x=</script><script>alert(1)</script>';
+		add_filter( 'rest_url', static fn (): string => $evil );
+
+		$script = LVC\beacon()->script( 7 );
+
+		$this->assertStringNotContainsStringIgnoringCase( '</script', $script );
+		$this->assertStringNotContainsString( '<', $script );
+		$this->assertSame( 1, preg_match( '/\}\)\(7,("(?:[^"\\\\]|\\\\.)*")\);$/', $script, $m ) );
+		$this->assertSame( $evil, json_decode( $m[1] ), 'the URL the browser gets is unchanged' );
+	}
+
 	public function test_not_printed_for_logged_in_user(): void {
 		$id = self::factory()->post->create();
 		wp_set_current_user( self::factory()->user->create( array( 'role' => 'subscriber' ) ) );

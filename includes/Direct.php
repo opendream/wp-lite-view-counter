@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * `direct` backend: one view is one upsert on the counts table (V8).
  *

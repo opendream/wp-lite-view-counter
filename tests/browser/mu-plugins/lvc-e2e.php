@@ -5,6 +5,8 @@
  * the way "Disable REST API" plugins block it (`rest_authentication_errors` → 401).
  */
 
+defined( 'ABSPATH' ) || exit;
+
 if ( get_option( 'lvc_e2e_ajax' ) ) {
 	define( 'LVC_ENDPOINT', 'ajax' );
 	add_filter(

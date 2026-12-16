@@ -1,6 +1,8 @@
 <?php
 declare(strict_types=1);
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Lifetime views of a post (I.read): `initial_value + views`, 0 when it has no row (V3).
  *

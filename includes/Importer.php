@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Imports starting values into `initial_value` (V16). Never touches `views` (V4).
  *

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Moves buffered Redis counts into MySQL `views` (I.cron, I.action).
  *

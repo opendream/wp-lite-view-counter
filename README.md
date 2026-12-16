@@ -206,6 +206,7 @@ No view data is stored in postmeta or options. The only option is `lvc_schema_ve
 - **Anyone can inflate counts** by sending POST requests to the endpoint. There is no rate limiting. This is accepted for a display counter.
 - **A crash can count a batch twice.** If the flush stops after MySQL accepted a batch but before it was removed from Redis, the next flush writes that batch again. This is accepted.
 - **Counts lag** by up to one flush interval with the Redis backend.
+- **A Redis server that silently drops connections slows views.** If Redis is unreachable in a way that drops packets instead of refusing the connection, each view request waits up to 1 second for the connection to time out, then is written with `direct` and logs one line to the PHP error log. The plugin remembers the failure only for that request. On a busy site this ties up PHP workers until Redis is back; watch for `[lvc] redis:` lines in the error log, or set `LVC_BACKEND` to `direct` while Redis is down. A refused connection (Redis stopped, host up) fails at once.
 - **Ordering sorts in memory.** `orderby=post_views` joins the table and sorts by `COALESCE(total, 0)`, which MySQL cannot serve from the index. Fine at a few thousand posts (the reference site has about 4,500).
 - **`get_posts()`** needs `'suppress_filters' => false` to order by views (see [Ordering by views](#ordering-by-views)).
 - **Repeat views** of the same post in the same browser tab are not counted again. Views from logged-in users, previews and automated browsers (`navigator.webdriver`) are never counted.

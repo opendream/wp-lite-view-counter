@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * The view beacon (I.beacon): a small inline script in `wp_footer` that POSTs one view per post per tab.
  *
@@ -39,7 +41,7 @@ final class Beacon {
 		return $post_id > 0 ? $post_id : null;
 	}
 
-	/** Endpoint URL for one post's view: REST, or admin-ajax when `LVC_ENDPOINT` is `ajax`. Not HTML-escaped: it goes into JSON. */
+	/** Endpoint URL for one post's view: REST, or admin-ajax when `LVC_ENDPOINT` is `ajax`. Not HTML-escaped: it goes into JSON (`script()` hex-escapes `<` and `>`). */
 	public function url( int $post_id ): string {
 		if ( 'ajax' === $this->config->endpoint() ) {
 			return add_query_arg(
@@ -54,7 +56,7 @@ final class Beacon {
 	}
 
 	public function script( int $post_id ): string {
-		$args = wp_json_encode( $post_id ) . ',' . wp_json_encode( $this->url( $post_id ), JSON_UNESCAPED_SLASHES );
+		$args = wp_json_encode( $post_id ) . ',' . wp_json_encode( $this->url( $post_id ), JSON_UNESCAPED_SLASHES | JSON_HEX_TAG );
 
 		// Storage that throws (blocked or full) means a repeat cannot be detected: skip rather than count twice (V18).
 		return '(function(id,url){var n=navigator;if(n.webdriver)return;'

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id> 1` in the plugin's own db (V8, V9).
  *

@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Writes one accepted view to the configured buffer (V8). With `redis` that is one HINCRBY and
  * no MySQL write; when Redis cannot take it, the view goes `direct` instead (V9).

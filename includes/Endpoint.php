@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * The view endpoint (I.rest; I.ajax reuses `answer()`).
  *

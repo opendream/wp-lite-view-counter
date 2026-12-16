@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 namespace LVC\Adapters;
 
+defined( 'ABSPATH' ) || exit;
+
 /**
  * Powerkit "Posts" widget ordered by views (I.powerkit, C18).
  *
