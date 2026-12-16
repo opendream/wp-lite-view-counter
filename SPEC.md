@@ -85,7 +85,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T9 | x | `redis` backend: own db, checked `SELECT`, exceptions → `direct` (acceptance 4, 5) | V8,V9,C6,C13,I.redis |
 | T10 | x | flush: cron schedule, lock, `RENAMENX`, leftover first, batches of 500, `HDEL` after insert, `lvc_flushed` action (acceptance 3) | V4,V10,V11,V12,I.cron,I.action |
 | T11 | x | `ajax` endpoint mode; browser test with anonymous REST blocked (acceptance 8) | V6,V7,V8,I.ajax |
-| T12 | . | PVC import into `initial_value`; fresh install seeds from PVC when its table exists (acceptance 1, rest) | V4,V5,V15,V16,V22,I.pvc |
+| T12 | x | PVC import into `initial_value`; fresh install seeds from PVC when its table exists (acceptance 1, rest) | V4,V5,V15,V16,V22,I.pvc |
 | T13 | . | WP-CLI: `status`, `flush`, `import pvc` | I.cli,C13 |
 | T14 | . | uninstall | V20,I.uninstall |
 | T15 | . | Powerkit adapter: top `N + 20` ids in a 15-min transient keyed on widget args (relative time frames as text), `post__in` + `orderby=post__in`, exclusions in PHP, uncached fallback when exclusions use up the list | C15,C18,I.powerkit |

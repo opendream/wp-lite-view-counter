@@ -20,9 +20,13 @@ final class Schema {
 
 	private ?bool $generated = null;
 
-	public function __construct( \wpdb $db, string $table ) {
+	/** @var (\Closure(): bool)|null Install step after CREATE (V22); false keeps the marker unset. */
+	private ?\Closure $seed;
+
+	public function __construct( \wpdb $db, string $table, ?\Closure $seed = null ) {
 		$this->db    = $db;
 		$this->table = $table;
+		$this->seed  = $seed;
 	}
 
 	public function table(): string {
@@ -58,6 +62,10 @@ final class Schema {
 		}
 
 		$this->generated = null;
+
+		if ( null !== $this->seed && true !== ( $this->seed )() ) {
+			return false;
+		}
 
 		return update_option( self::OPTION, self::VERSION, true ) || self::VERSION === get_option( self::OPTION );
 	}
@@ -108,7 +116,7 @@ function schema(): Schema {
 
 	if ( null === $schema ) {
 		global $wpdb;
-		$schema = new Schema( $wpdb, config()->table( $wpdb->prefix ) );
+		$schema = new Schema( $wpdb, config()->table( $wpdb->prefix ), static fn (): bool => importer()->seed() );
 	}
 	return $schema;
 }
