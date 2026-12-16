@@ -47,7 +47,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 
 ## §V
 
-- V1: no plugin response sets a cookie. Beacon request sends no credentials.
+- V1: no plugin response sets a cookie. Beacon never reads or writes cookies. Fetch fallback sends no credentials (`credentials:'omit'`). `sendBeacon` carries same-origin cookies by browser design; endpoint ignores them (no auth, no nonce).
 - V2: no view data in postmeta or options. A counted view causes zero postmeta or option writes (checked with `SAVEQUERIES`).
 - V3: missing row = 0 views everywhere (read, ordering).
 - V4: writing `initial_value` never changes `views`.
@@ -79,7 +79,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T5 | x | read: `lvc_get_post_views()` + `the_posts` priming | V3,V19,I.read |
 | T6 | x | ordering: `orderby=post_views` + `lvc_bucket` query var (acceptance 6, 7) | V3,V13,V14,I.query |
 | T7 | x | REST endpoint: validation, bot filter, 204/404, one buffer write (acceptance 2, 10) | V1,V2,V6,V7,V8,V17,I.rest |
-| T8 | . | beacon script; browser test behind page cache (acceptance 9) | V1,V18,I.beacon |
+| T8 | ~ | beacon script; browser test behind page cache (acceptance 9) | V1,V18,I.beacon |
 | T9 | . | `redis` backend: own db, checked `SELECT`, exceptions → `direct` (acceptance 4, 5) | V8,V9,C6,C13,I.redis |
 | T10 | . | flush: cron schedule, lock, `RENAMENX`, leftover first, batches of 500, `HDEL` after insert, `lvc_flushed` action (acceptance 3) | V4,V10,V11,V12,I.cron,I.action |
 | T11 | . | `ajax` endpoint mode; browser test with anonymous REST blocked (acceptance 8) | V6,V7,V8,I.ajax |
@@ -93,3 +93,4 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 
 | id | date | cause | fix |
 |---|---|---|---|
+| B1 | 2026-12-16 | V1 said beacon request sends no credentials; `sendBeacon` always sends same-origin cookies (credentials mode `include`). T8 Playwright: cookie on sendBeacon path, none on fetch path | V1 reworded: no-credentials applies to fetch fallback only; T8 browser test asserts both paths |
