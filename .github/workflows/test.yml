@@ -1,0 +1,31 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  phpunit:
+    # GitHub-hosted runner: free for public repositories. No self-hosted runner, because a fork's
+    # pull request would run its code on that machine.
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Same Docker stack as `composer test` locally: PHP 8.1 + phpredis, MySQL 8.0, Redis 7.
+      - name: PHPUnit
+        run: docker compose run --rm -T php composer test:in-container
+
+      - name: Stop containers
+        if: always()
+        run: docker compose down --volumes
