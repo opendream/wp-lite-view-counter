@@ -73,7 +73,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 |---|---|---|---|
 | T1 | x | scaffold: plugin main file, `composer.json`, Docker Compose test env (C17), PHPUnit bootstrap, one smoke test; `composer test` green | C1,C17 |
 | T2 | x | config: read constants + filters, backend detection | C5,C6,I.filters |
-| T3 | . | schema install on `plugins_loaded`, generated column or fallback; test: create, rerun, forced `CREATE` failure leaves version unset (acceptance 1, part) | V5,V15,C7,I.schema |
+| T3 | x | schema install on `plugins_loaded`, generated column or fallback; test: create, rerun, forced `CREATE` failure leaves version unset (acceptance 1, part) | V5,V15,C7,I.schema |
 | T4 | . | `direct` backend: `INSERT ... ON DUPLICATE KEY UPDATE views = views + 1` | V5,V8 |
 | T5 | . | read: `lvc_get_post_views()` + `the_posts` priming | V3,V19,I.read |
 | T6 | . | ordering: `orderby=post_views` + `lvc_bucket` query var (acceptance 6, 7) | V3,V13,V14,I.query |

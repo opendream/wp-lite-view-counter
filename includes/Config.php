@@ -105,6 +105,15 @@ final class Config {
 		return is_array( $filtered ) ? self::clean_list( $filtered ) : $types;
 	}
 
+	/**
+	 * Table name: `LVC_TABLE` taken as the full name when it is a valid identifier, else `{prefix}lite_view_counts` (C7).
+	 */
+	public function table( string $prefix ): string {
+		$value = $this->string_constant( 'LVC_TABLE' );
+
+		return null !== $value && 1 === preg_match( '/^[A-Za-z0-9_]{1,64}$/', $value ) ? $value : $prefix . 'lite_view_counts';
+	}
+
 	public function bot_pattern(): string {
 		$filtered = apply_filters( 'lvc_bot_pattern', self::DEFAULT_BOT_PATTERN );
 
