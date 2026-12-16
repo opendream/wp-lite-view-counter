@@ -80,7 +80,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T6 | x | ordering: `orderby=post_views` + `lvc_bucket` query var (acceptance 6, 7) | V3,V13,V14,I.query |
 | T7 | x | REST endpoint: validation, bot filter, 204/404, one buffer write (acceptance 2, 10) | V1,V2,V6,V7,V8,V17,I.rest |
 | T8 | x | beacon script; browser test behind page cache (acceptance 9) | V1,V18,I.beacon |
-| T9 | . | `redis` backend: own db, checked `SELECT`, exceptions → `direct` (acceptance 4, 5) | V8,V9,C6,C13,I.redis |
+| T9 | x | `redis` backend: own db, checked `SELECT`, exceptions → `direct` (acceptance 4, 5) | V8,V9,C6,C13,I.redis |
 | T10 | . | flush: cron schedule, lock, `RENAMENX`, leftover first, batches of 500, `HDEL` after insert, `lvc_flushed` action (acceptance 3) | V4,V10,V11,V12,I.cron,I.action |
 | T11 | . | `ajax` endpoint mode; browser test with anonymous REST blocked (acceptance 8) | V6,V7,V8,I.ajax |
 | T12 | . | PVC import into `initial_value` (acceptance 1, rest) | V4,V16,I.pvc |

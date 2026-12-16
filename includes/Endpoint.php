@@ -88,5 +88,5 @@ final class Endpoint {
 function endpoint(): Endpoint {
 	static $endpoint = null;
 
-	return $endpoint ??= new Endpoint( config(), static fn ( int $post_id ): bool => direct()->add( $post_id ) );
+	return $endpoint ??= new Endpoint( config(), static fn ( int $post_id ): bool => recorder()->record( $post_id ) );
 }

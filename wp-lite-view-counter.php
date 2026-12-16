@@ -21,6 +21,8 @@ const LVC_PLUGIN_FILE = __FILE__;
 require_once __DIR__ . '/includes/Config.php';
 require_once __DIR__ . '/includes/Schema.php';
 require_once __DIR__ . '/includes/Direct.php';
+require_once __DIR__ . '/includes/RedisBuffer.php';
+require_once __DIR__ . '/includes/Recorder.php';
 require_once __DIR__ . '/includes/Read.php';
 require_once __DIR__ . '/includes/Ordering.php';
 require_once __DIR__ . '/includes/Endpoint.php';
