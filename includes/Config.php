@@ -119,6 +119,11 @@ final class Config {
 		return (bool) $this->get( 'DISABLE_WP_CRON' );
 	}
 
+	/** `LVC_DROP_TABLE_ON_UNINSTALL` (V20); the string "false" stays false. */
+	public function drop_table_on_uninstall(): bool {
+		return true === filter_var( $this->get( 'LVC_DROP_TABLE_ON_UNINSTALL' ), FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE );
+	}
+
 	public function bot_pattern(): string {
 		$filtered = apply_filters( 'lvc_bot_pattern', self::DEFAULT_BOT_PATTERN );
 

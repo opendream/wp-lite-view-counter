@@ -29,6 +29,7 @@ require_once __DIR__ . '/includes/Read.php';
 require_once __DIR__ . '/includes/Ordering.php';
 require_once __DIR__ . '/includes/Endpoint.php';
 require_once __DIR__ . '/includes/Beacon.php';
+require_once __DIR__ . '/includes/Uninstaller.php';
 require_once __DIR__ . '/includes/Cli.php';
 require_once __DIR__ . '/includes/functions.php';
 
