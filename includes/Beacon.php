@@ -39,8 +39,17 @@ final class Beacon {
 		return $post_id > 0 ? $post_id : null;
 	}
 
-	/** Endpoint URL for one post's view. */
+	/** Endpoint URL for one post's view: REST, or admin-ajax when `LVC_ENDPOINT` is `ajax`. Not HTML-escaped: it goes into JSON. */
 	public function url( int $post_id ): string {
+		if ( 'ajax' === $this->config->endpoint() ) {
+			return add_query_arg(
+				array(
+					'action' => Endpoint::AJAX_ACTION,
+					'id'     => $post_id,
+				),
+				admin_url( 'admin-ajax.php' )
+			);
+		}
 		return rest_url( Endpoint::REST_NAMESPACE . '/views/' . $post_id );
 	}
 

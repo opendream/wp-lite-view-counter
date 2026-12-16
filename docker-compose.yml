@@ -55,6 +55,7 @@ services:
     volumes: &e2e-volumes
       - e2e-wordpress:/var/www/html
       - .:/var/www/html/wp-content/plugins/wp-lite-view-counter:ro
+      - ./tests/browser/mu-plugins:/var/www/html/wp-content/mu-plugins:ro
     depends_on:
       mysql:
         condition: service_healthy

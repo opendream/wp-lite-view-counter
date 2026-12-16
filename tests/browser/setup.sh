@@ -22,4 +22,5 @@ fi
 wp rewrite structure '/%postname%/' --hard >/dev/null
 wp plugin is-installed cache-enabler || wp plugin install cache-enabler >/dev/null
 wp plugin activate cache-enabler wp-lite-view-counter >/dev/null
+wp option delete lvc_e2e_ajax >/dev/null 2>&1 || true # REST mode unless ajax.spec.js turns it on
 echo "e2e site ready at http://localhost:8089"

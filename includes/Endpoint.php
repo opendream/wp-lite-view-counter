@@ -14,6 +14,7 @@ final class Endpoint {
 
 	public const REST_NAMESPACE = 'lvc/v1';
 	public const REST_ROUTE     = '/views/(?P<id>\\d+)';
+	public const AJAX_ACTION    = 'lvc_view';
 
 	private Config $config;
 
@@ -76,6 +77,21 @@ final class Endpoint {
 				'permission_callback' => '__return_true',
 			)
 		);
+	}
+
+	/**
+	 * `wp_ajax_nopriv_lvc_view` and `wp_ajax_lvc_view` (I.ajax). POST only, id in the query string.
+	 * Ends the request through `wp_die()` with an empty body: returning would let admin-ajax.php print `0`,
+	 * and the Ajax die handler answers 200 unless given the status.
+	 */
+	public function ajax(): void {
+		$method = isset( $_SERVER['REQUEST_METHOD'] ) ? strtoupper( (string) $_SERVER['REQUEST_METHOD'] ) : '';
+		$id     = isset( $_GET['id'] ) && is_string( $_GET['id'] ) ? $_GET['id'] : '';
+		$agent  = isset( $_SERVER['HTTP_USER_AGENT'] ) && is_string( $_SERVER['HTTP_USER_AGENT'] ) ? wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) : '';
+
+		$status = 'POST' === $method && 1 === preg_match( '/^\d{1,19}$/', $id ) ? $this->answer( (int) $id, $agent ) : 404;
+
+		wp_die( '', '', array( 'response' => $status ) );
 	}
 
 	public function rest( \WP_REST_Request $request ): \WP_REST_Response {
