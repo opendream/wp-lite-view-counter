@@ -28,6 +28,7 @@ Requirements: PHP 8.1+, WordPress 6.4+, single site. MySQL 5.7+ or MariaDB 10.2+
 - [Known limits](#known-limits)
 - [Rollout lessons](#rollout-lessons)
 - [Uninstall](#uninstall)
+- [Design documents](#design-documents)
 - [Development](#development)
 
 ## Install
@@ -225,6 +226,16 @@ Deleting the plugin keeps the counts table and the install marker, so a reinstal
 ```php
 define( 'LVC_DROP_TABLE_ON_UNINSTALL', true );
 ```
+
+## Design documents
+
+Three files at the repo root record why the plugin works the way it does:
+
+- [`REQUIREMENTS.md`](REQUIREMENTS.md): the problems with existing view counters on busy cached sites, and the reasons behind each rule (for example why Redis counts must not share the object-cache database). Start here.
+- [`SPEC.md`](SPEC.md): the rules the code is built and tested against. Constraints (§C), interfaces (§I), invariants (§V, cited by the tests), the task list (§T) and a log of spec bugs found while building (§B).
+- [`FORMAT.md`](FORMAT.md): the compact notation `SPEC.md` is written in.
+
+A change in behaviour should update `SPEC.md` along with the code and tests.
 
 ## Development
 
