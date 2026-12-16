@@ -61,13 +61,14 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - V12: flush writes batches of ≤ 500 posts, one statement each. A batch leaves Redis (`HDEL`) only after its insert succeeds. Insert failure → stop; the rest stays for the next run.
 - V13: `orderby=post_views` → `LEFT JOIN` on the table, order `COALESCE(total, 0)` in the requested direction, then `post_date DESC`. Posts without a row appear. Plugin adds no `GROUP BY` or `DISTINCT`.
 - V14: two view-ordered queries in different flush intervals get different object-cache keys.
-- V15: install runs on `plugins_loaded`, is idempotent (`CREATE TABLE IF NOT EXISTS`), and saves `lvc_schema_version` only after every step succeeds. Failure → logged, retried on next request.
+- V15: install runs on `plugins_loaded`, is idempotent (`CREATE TABLE IF NOT EXISTS`), and saves `lvc_schema_version` only after every step (create table, PVC seed per V22) succeeds. Failure → logged, retried on next request.
 - V16: imports touch only `initial_value`, via `ON DUPLICATE KEY UPDATE`; running twice gives the same table. PVC import skips non-counted types and missing posts.
 - V17: no IP address or user agent stored anywhere.
 - V18: beacon fires at most once per post per tab; never for logged-in users, previews, or `navigator.webdriver`; still fires on a page served from a full-page cache.
 - V19: counts for all posts of a query load in ≤ 1 `SELECT ... WHERE post_id IN (...)` (`the_posts` filter, per-request static cache).
 - V20: uninstall keeps the table unless `LVC_DROP_TABLE_ON_UNINSTALL` is true.
 - V21: `WP_REDIS_HOST` set, resolved LVC host + port equal to `WP_REDIS_HOST` + `WP_REDIS_PORT` (default 6379), and `LVC_REDIS_DB` equal to the object-cache db (C6) → backend `direct`, `direct_reason` names the clash. No Redis connection made.
+- V22: install with `lvc_schema_version` unset and `{prefix}post_views` present seeds `initial_value` from PVC (V16 rules) as an install step. PVC table missing → seed skipped, step succeeds. Marker saved → seed never runs again from install.
 
 ## §T
 
@@ -84,7 +85,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T9 | x | `redis` backend: own db, checked `SELECT`, exceptions → `direct` (acceptance 4, 5) | V8,V9,C6,C13,I.redis |
 | T10 | x | flush: cron schedule, lock, `RENAMENX`, leftover first, batches of 500, `HDEL` after insert, `lvc_flushed` action (acceptance 3) | V4,V10,V11,V12,I.cron,I.action |
 | T11 | x | `ajax` endpoint mode; browser test with anonymous REST blocked (acceptance 8) | V6,V7,V8,I.ajax |
-| T12 | . | PVC import into `initial_value` (acceptance 1, rest) | V4,V16,I.pvc |
+| T12 | . | PVC import into `initial_value`; fresh install seeds from PVC when its table exists (acceptance 1, rest) | V4,V5,V15,V16,V22,I.pvc |
 | T13 | . | WP-CLI: `status`, `flush`, `import pvc` | I.cli,C13 |
 | T14 | . | uninstall | V20,I.uninstall |
 | T15 | . | Powerkit adapter: top `N + 20` ids in a 15-min transient keyed on widget args (relative time frames as text), `post__in` + `orderby=post__in`, exclusions in PHP, uncached fallback when exclusions use up the list | C15,C18,I.powerkit |
