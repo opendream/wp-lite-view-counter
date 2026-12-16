@@ -29,6 +29,7 @@ require_once __DIR__ . '/includes/Read.php';
 require_once __DIR__ . '/includes/Ordering.php';
 require_once __DIR__ . '/includes/Endpoint.php';
 require_once __DIR__ . '/includes/Beacon.php';
+require_once __DIR__ . '/includes/Cli.php';
 require_once __DIR__ . '/includes/functions.php';
 
 add_action( 'plugins_loaded', static fn () => LVC\schema()->ensure(), 1 );
@@ -42,4 +43,7 @@ add_filter( 'cron_schedules', static fn ( $schedules ) => LVC\cron_schedules( (a
 add_action( 'init', static fn () => LVC\schedule_flush() );
 add_action( 'lvc_flush', static fn () => LVC\flusher()->flush() );
 register_deactivation_hook( __FILE__, static fn () => wp_clear_scheduled_hook( 'lvc_flush' ) );
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+	WP_CLI::add_command( 'lvc', LVC\cli() );
+}
 add_filter( 'posts_clauses', static fn ( array $clauses, WP_Query $query ) => LVC\ordering()->clauses( $clauses, $query ), 10, 2 );

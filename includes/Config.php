@@ -114,6 +114,11 @@ final class Config {
 		return null !== $value && 1 === preg_match( '/^[A-Za-z0-9_]{1,64}$/', $value ) ? $value : $prefix . 'lite_view_counts';
 	}
 
+	/** `DISABLE_WP_CRON` is set: flushes need `wp lvc flush` from system cron (C12). */
+	public function wp_cron_disabled(): bool {
+		return (bool) $this->get( 'DISABLE_WP_CRON' );
+	}
+
 	public function bot_pattern(): string {
 		$filtered = apply_filters( 'lvc_bot_pattern', self::DEFAULT_BOT_PATTERN );
 

@@ -24,6 +24,10 @@
       "@composer install --no-interaction --no-progress",
       "phpunit"
     ],
+    "test:cli": [
+      "Composer\\Config::disableProcessTimeout",
+      "tests/cli/smoke.sh"
+    ],
     "test:browser": [
       "Composer\\Config::disableProcessTimeout",
       "npm install --no-audit --no-fund",
