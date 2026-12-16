@@ -135,7 +135,7 @@ final class Config {
 			if ( ! $this->has_redis_extension ) {
 				return array( 'backend' => 'direct', 'reason' => 'LVC_BACKEND is redis but phpredis is not installed' );
 			}
-			return array( 'backend' => 'redis', 'reason' => null );
+			return $this->redis_unless_object_cache_db();
 		}
 
 		if ( ! $this->has_redis_extension ) {
@@ -143,6 +143,32 @@ final class Config {
 		}
 		if ( null === $this->redis_connection()['host'] ) {
 			return array( 'backend' => 'direct', 'reason' => 'no Redis host configured' );
+		}
+		return $this->redis_unless_object_cache_db();
+	}
+
+	/**
+	 * V21: counts in the object-cache db are wiped by every cache flush (`FLUSHDB`), so a clash means `direct`.
+	 * A clash needs an object cache (`WP_REDIS_HOST`), the same host and port, and the same db.
+	 *
+	 * @return array{backend: string, reason: ?string}
+	 */
+	private function redis_unless_object_cache_db(): array {
+		$cache_host = $this->string_constant( 'WP_REDIS_HOST' );
+		if ( null === $cache_host ) {
+			return array( 'backend' => 'redis', 'reason' => null );
+		}
+		$cache_port = $this->get( 'WP_REDIS_PORT' );
+		$cache_port = is_numeric( $cache_port ) ? (int) $cache_port : self::DEFAULT_REDIS_PORT;
+		$cache_db   = $this->get( 'WP_REDIS_DATABASE' );
+		$cache_db   = is_numeric( $cache_db ) ? (int) $cache_db : 0;
+		$ours       = $this->redis_connection();
+
+		if ( strtolower( (string) $ours['host'] ) === strtolower( $cache_host ) && $ours['port'] === $cache_port && $this->redis_db() === $cache_db ) {
+			return array(
+				'backend' => 'direct',
+				'reason'  => sprintf( 'LVC_REDIS_DB %d is the object-cache database (WP_REDIS_DATABASE) on %s:%d; its cache flushes would wipe pending counts', $cache_db, $cache_host, $cache_port ),
+			);
 		}
 		return array( 'backend' => 'redis', 'reason' => null );
 	}

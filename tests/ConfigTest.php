@@ -54,7 +54,16 @@ final class ConfigTest extends WP_UnitTestCase {
 	}
 
 	public static function backend_cases(): array {
+		$clash = static fn ( int $db, string $host, int $port ): string => sprintf( 'LVC_REDIS_DB %d is the object-cache database (WP_REDIS_DATABASE) on %s:%d; its cache flushes would wipe pending counts', $db, $host, $port );
 		return array(
+			'clash, db 0 default both'     => array( array( 'WP_REDIS_HOST' => 'redis', 'LVC_REDIS_DB' => 0 ), true, 'direct', $clash( 0, 'redis', 6379 ) ),
+			'clash, explicit redis'        => array( array( 'LVC_BACKEND' => 'redis', 'WP_REDIS_HOST' => 'redis', 'LVC_REDIS_DB' => 0 ), true, 'direct', $clash( 0, 'redis', 6379 ) ),
+			'clash, WP_REDIS_DATABASE set' => array( array( 'WP_REDIS_HOST' => 'redis', 'WP_REDIS_DATABASE' => '15' ), true, 'direct', $clash( 15, 'redis', 6379 ) ),
+			'clash, same LVC host + port'  => array( array( 'LVC_REDIS_HOST' => 'Redis', 'LVC_REDIS_PORT' => 6380, 'WP_REDIS_HOST' => 'redis', 'WP_REDIS_PORT' => '6380', 'LVC_REDIS_DB' => 2, 'WP_REDIS_DATABASE' => 2 ), true, 'direct', $clash( 2, 'redis', 6380 ) ),
+			'no clash, other db'           => array( array( 'WP_REDIS_HOST' => 'redis', 'WP_REDIS_DATABASE' => 1 ), true, 'redis', null ),
+			'no clash, other host'         => array( array( 'LVC_REDIS_HOST' => 'counts', 'WP_REDIS_HOST' => 'redis', 'LVC_REDIS_DB' => 0 ), true, 'redis', null ),
+			'no clash, other port'         => array( array( 'LVC_REDIS_PORT' => 6380, 'WP_REDIS_HOST' => 'redis', 'LVC_REDIS_DB' => 0 ), true, 'redis', null ),
+			'no clash, no object cache'    => array( array( 'LVC_REDIS_HOST' => 'redis', 'LVC_REDIS_DB' => 0 ), true, 'redis', null ),
 			'unset, no phpredis'         => array( array( 'WP_REDIS_HOST' => 'redis' ), false, 'direct', 'phpredis is not installed' ),
 			'unset, no host'             => array( array(), true, 'direct', 'no Redis host configured' ),
 			'unset, blank host'          => array( array( 'LVC_REDIS_HOST' => '  ' ), true, 'direct', 'no Redis host configured' ),

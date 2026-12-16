@@ -226,6 +226,27 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		$this->assertSame( 1, $made );
 	}
 
+	/** V21: a db clash with the object cache makes no Redis connection; the view goes direct. */
+	public function test_object_cache_db_clash_writes_direct_without_connecting(): void {
+		$config = self::config( array( 'WP_REDIS_HOST' => self::host(), 'LVC_REDIS_DB' => 0 ) );
+		$made   = 0;
+		$buffer = new RedisBuffer(
+			$config,
+			static function () use ( &$made ): Redis {
+				++$made;
+				return new Redis();
+			}
+		);
+		$db0_size = $this->cache->dbSize();
+
+		$this->assertSame( 'direct', $config->backend() );
+		$this->assertStringContainsString( 'object-cache database', (string) $config->direct_reason() );
+		$this->assertTrue( self::recorder( $config, $buffer )->record( 515 ) );
+		$this->assertSame( 0, $made );
+		$this->assertSame( '1', $this->mysql_views( 515 ) );
+		$this->assertSame( $db0_size, $this->cache->dbSize() );
+	}
+
 	public function test_direct_backend_never_touches_redis(): void {
 		$config = self::config( array( 'LVC_BACKEND' => 'direct' ) );
 		$made   = 0;
