@@ -40,7 +40,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - I.action: `do_action('lvc_flushed', array $counts)` after each flush that wrote rows; `$counts` = post_id → views added.
 - I.redis: db `LVC_REDIS_DB`. Keys `lvc:pending` (hash post_id → count), `lvc:flushing` (hash), `lvc:flush_lock` (string, `SET NX EX 300`).
 - I.cron: event `lvc_flush` on custom schedule `lvc_interval` (= flush interval).
-- I.cli: `wp lvc status` (backend, why `direct` if Redis fell back, pending size, next flush time, table row count), `wp lvc flush`, `wp lvc import pvc`.
+- I.cli: `wp lvc status` (backend, why `direct` if Redis fell back, pending size, next flush time, table row count), `wp lvc flush`, `wp lvc import pvc`, `wp lvc import table <table> --id-column=<col> --value-column=<col>` (migrate from another counter's table: post id column → value column into `initial_value`).
 - I.schema: option `lvc_schema_version` (install marker, not view data).
 - I.uninstall: `uninstall.php` drops the table only when `LVC_DROP_TABLE_ON_UNINSTALL` is true.
 - I.pvc: source `{prefix}post_views` rows with `type = 4` and `period = 'total'`.
@@ -63,13 +63,14 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - V13: `orderby=post_views` → `LEFT JOIN` on the table, order `COALESCE(total, 0)` in the requested direction, then `post_date DESC`. Posts without a row appear. Plugin adds no `GROUP BY` or `DISTINCT`.
 - V14: two view-ordered queries in different flush intervals get different object-cache keys.
 - V15: install runs on `plugins_loaded`, is idempotent (`CREATE TABLE IF NOT EXISTS`), and saves `lvc_schema_version` only after every step (create table, PVC seed per V22) succeeds. Failure → logged, retried on next request.
-- V16: imports touch only `initial_value`, via `ON DUPLICATE KEY UPDATE`; running twice gives the same table. PVC import skips non-counted types and missing posts.
+- V16: imports touch only `initial_value`, via `ON DUPLICATE KEY UPDATE`; running twice gives the same table. PVC and table imports skip non-counted types and missing posts.
 - V17: no IP address or user agent stored anywhere.
 - V18: beacon fires at most once per post per tab; never for logged-in users, previews, or `navigator.webdriver`; still fires on a page served from a full-page cache.
 - V19: counts for all posts of a query load in ≤ 1 `SELECT ... WHERE post_id IN (...)` (`the_posts` filter, per-request static cache).
 - V20: uninstall keeps the table unless `LVC_DROP_TABLE_ON_UNINSTALL` is true.
 - V21: `WP_REDIS_HOST` set, resolved LVC host + port equal to `WP_REDIS_HOST` + `WP_REDIS_PORT` (default 6379), and `LVC_REDIS_DB` equal to the object-cache db (C6) → backend `direct`, `direct_reason` names the clash. No Redis connection made.
 - V22: install with `lvc_schema_version` unset and `{prefix}post_views` present seeds `initial_value` from PVC (V16 rules) as an install step. PVC table missing → seed skipped, step succeeds. Marker saved → seed never runs again from install.
+- V23: table import: `<table>`, `--id-column`, `--value-column` each match `^[A-Za-z0-9_]{1,64}$`, else error before any query. Missing table or column → error, no write. Source rows with value NULL or < 0 skipped. Never runs from install (only PVC seeds, V22).
 
 ## §T
 
@@ -92,6 +93,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T15 | x | Powerkit adapter: top `N + 20` ids in a 15-min transient keyed on widget args (relative time frames as text), `post__in` + `orderby=post__in`, exclusions in PHP, uncached fallback when exclusions use up the list | C15,C18,I.powerkit |
 | T16 | x | README: config constants, system cron, Redis policy and db 0 hosts, double-count limit, theme migration, widget time frames, `get_posts()` ordering limit, rollout lessons | C10,C12,C13,C15,C16,C19 |
 | T17 | x | object-cache db guard: `LVC_REDIS_DB` clash with the object-cache db on the same server → `direct` with reason; test clash, other db, other host | V9,V21,C6 |
+| T18 | . | generic table import: `wp lvc import table <table> --id-column --value-column` into `initial_value`; identifier check, skip rules, idempotent; README "migrating from another counter" | V4,V5,V16,V23,I.cli |
 
 ## §B
 
