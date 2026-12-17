@@ -35,6 +35,7 @@ has "$out" 'Error: Post Views Counter table wp_post_views not found'
 post=$(wp post create --post_title=lvc-cli-smoke --post_status=publish --porcelain | tail -n 1)
 cleanup() {
 	sql 'DROP TABLE IF EXISTS wp_post_views' || true
+	sql 'DROP TABLE IF EXISTS wp_old_view_counts' || true
 	sql "DELETE FROM wp_lite_view_counts WHERE post_id = $post" || true
 	wp post delete "$post" --force >/dev/null || true
 }
@@ -72,5 +73,29 @@ wp plugin activate wp-lite-view-counter >/dev/null
 [ "$(table_exists)" = yes ] || fail "reactivation did not recreate the table"
 views=$(wp eval "echo lvc_get_post_views($post);" | tail -n 1)
 [ "$views" = 33 ] || fail "after reinstall: lvc_get_post_views($post) = $views, want 33 (seeded from PVC)"
+
+# Table import (V23, I.cli): real WP-CLI must accept the synopsis (<table>, --id-column, --value-column).
+out=$(wp help lvc import) || fail "wp help lvc import: $out"
+for opt in '<table>' '--id-column' '--value-column'; do has "$out" "$opt"; done
+
+if out=$(wp lvc import table wp_old_view_counts --value-column=total); then fail "import table without --id-column must fail: $out"; fi
+has "$out" 'Error: Usage: wp lvc import table <table> --id-column=<column> --value-column=<column>'
+
+if out=$(wp lvc import table 'wp_old;x' --id-column=post_id --value-column=total); then fail "bad table name must fail: $out"; fi
+has "$out" 'Error: Invalid table name "wp_old;x"'
+
+if out=$(wp lvc import table wp_old_view_counts --id-column=post_id --value-column=total); then fail "missing table must fail: $out"; fi
+has "$out" 'Error: Table wp_old_view_counts not found'
+
+sql "CREATE TABLE wp_old_view_counts (post_id bigint unsigned NOT NULL PRIMARY KEY, initial_value bigint NOT NULL DEFAULT 0, views bigint NOT NULL DEFAULT 0, total bigint NULL)"
+sql "INSERT INTO wp_old_view_counts VALUES ($post, 20, 100, 120)"
+
+for run in 1 2; do
+	out=$(wp lvc import table wp_old_view_counts --id-column=post_id --value-column=total) || fail "import table run $run: $out"
+	has "$out" 'Success: Imported initial_value for 1 posts from table wp_old_view_counts.'
+done
+
+views=$(wp eval "echo lvc_get_post_views($post);" | tail -n 1)
+[ "$views" = 120 ] || fail "after table import: lvc_get_post_views($post) = $views, want 120"
 
 echo "cli smoke: ok"

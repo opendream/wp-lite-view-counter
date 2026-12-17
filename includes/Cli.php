@@ -108,32 +108,53 @@ final class Cli {
 	 * ## OPTIONS
 	 *
 	 * <source>
-	 * : Where to import from.
+	 * : Where to import from: pvc (Post Views Counter) or table (another counter's table).
 	 * ---
 	 * options:
 	 *   - pvc
+	 *   - table
 	 * ---
+	 *
+	 * [<table>]
+	 * : For table: full table name, prefix included.
+	 *
+	 * [--id-column=<column>]
+	 * : For table: column holding the post ID.
+	 *
+	 * [--value-column=<column>]
+	 * : For table: column holding the lifetime view count.
 	 *
 	 * ## EXAMPLES
 	 *
 	 *     wp lvc import pvc
+	 *     wp lvc import table wp_old_view_counts --id-column=post_id --value-column=total
 	 *
-	 * @param string[]              $args       Source name.
-	 * @param array<string, string> $assoc_args Unused.
+	 * @param string[]                   $args       Source name, then table name for table.
+	 * @param array<string, string|bool> $assoc_args --id-column and --value-column for table.
 	 */
 	public function import( array $args, array $assoc_args = array() ): void {
 		$source = $args[0] ?? '';
-		if ( 'pvc' !== $source ) {
-			\WP_CLI::error( sprintf( 'Unknown import source "%s". Supported: pvc.', $source ) );
+		if ( 'pvc' !== $source && 'table' !== $source ) {
+			\WP_CLI::error( sprintf( 'Unknown import source "%s". Supported: pvc, table.', $source ) );
 			return;
 		}
+		if ( 'table' === $source ) {
+			$table = $args[1] ?? null;
+			$id    = $assoc_args['id-column'] ?? null;
+			$value = $assoc_args['value-column'] ?? null;
+			if ( ! is_string( $table ) || ! is_string( $id ) || ! is_string( $value ) ) {
+				\WP_CLI::error( 'Usage: wp lvc import table <table> --id-column=<column> --value-column=<column>' );
+				return;
+			}
+		}
 		try {
-			$count = $this->importer->pvc();
+			$count = 'pvc' === $source ? $this->importer->pvc() : $this->importer->table( $table, $id, $value );
 		} catch ( \RuntimeException $e ) {
 			\WP_CLI::error( $e->getMessage() );
 			return;
 		}
-		\WP_CLI::success( sprintf( 'Imported initial_value for %d posts from Post Views Counter.', $count ) );
+		$from = 'pvc' === $source ? 'Post Views Counter' : "table {$table}";
+		\WP_CLI::success( sprintf( 'Imported initial_value for %d posts from %s.', $count, $from ) );
 	}
 
 	/**

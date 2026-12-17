@@ -206,13 +206,44 @@ final class CliTest extends WP_UnitTestCase {
 	}
 
 	public function test_import_rejects_unknown_source(): void {
-		$this->assertSame( 'Unknown import source "csv". Supported: pvc.', self::cli_error( static fn () => self::cli()->import( array( 'csv' ) ) ) );
-		$this->assertSame( 'Unknown import source "". Supported: pvc.', self::cli_error( static fn () => self::cli()->import( array() ) ) );
+		$this->assertSame( 'Unknown import source "csv". Supported: pvc, table.', self::cli_error( static fn () => self::cli()->import( array( 'csv' ) ) ) );
+		$this->assertSame( 'Unknown import source "". Supported: pvc, table.', self::cli_error( static fn () => self::cli()->import( array() ) ) );
 	}
 
 	public function test_import_pvc_without_table_errors(): void {
 		global $wpdb;
 		$this->assertSame( "Post Views Counter table {$wpdb->prefix}post_views not found", self::cli_error( static fn () => self::cli()->import( array( 'pvc' ) ) ) );
+	}
+
+	public function test_import_table_needs_table_and_both_columns(): void {
+		$usage = 'Usage: wp lvc import table <table> --id-column=<column> --value-column=<column>';
+		$calls = array(
+			array( array( 'table' ), array( 'id-column' => 'post_id', 'value-column' => 'total' ) ),
+			array( array( 'table', 'old' ), array( 'value-column' => 'total' ) ),
+			array( array( 'table', 'old' ), array( 'id-column' => 'post_id' ) ),
+			array( array( 'table', 'old' ), array( 'id-column' => true, 'value-column' => 'total' ) ), // Bare --id-column.
+		);
+		foreach ( $calls as [ $args, $assoc ] ) {
+			$this->assertSame( $usage, self::cli_error( static fn () => self::cli()->import( $args, $assoc ) ) );
+		}
+	}
+
+	public function test_import_table_bad_identifier_errors(): void {
+		$error = self::cli_error( static fn () => self::cli()->import( array( 'table', 'old;x' ), array( 'id-column' => 'post_id', 'value-column' => 'total' ) ) );
+		$this->assertStringStartsWith( 'Invalid table name "old;x"', (string) $error );
+	}
+
+	public function test_import_table_reports_count(): void {
+		global $wpdb;
+		$wpdb->query( 'CREATE TEMPORARY TABLE wptests_old_view_counts (post_id bigint unsigned NOT NULL PRIMARY KEY, views bigint NOT NULL, total bigint NULL)' );
+		$post = self::factory()->post->create();
+		$wpdb->query( $wpdb->prepare( 'INSERT INTO wptests_old_view_counts VALUES (%d, 4, 44)', $post ) );
+
+		self::cli()->import( array( 'table', 'wptests_old_view_counts' ), array( 'id-column' => 'post_id', 'value-column' => 'total' ) );
+		$wpdb->query( 'DROP TEMPORARY TABLE wptests_old_view_counts' );
+
+		$this->assertSame( array( 'Imported initial_value for 1 posts from table wptests_old_view_counts.' ), self::out( 'success' ) );
+		$this->assertSame( '44', $wpdb->get_var( $wpdb->prepare( 'SELECT initial_value FROM `' . LVC\schema()->table() . '` WHERE post_id = %d', $post ) ) );
 	}
 
 	public function test_import_pvc_reports_count(): void {

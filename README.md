@@ -20,6 +20,7 @@ Requirements: PHP 8.1+, WordPress 6.4+, single site. MySQL 5.7+ or MariaDB 10.2+
 - [Configuration](#configuration)
 - [Using the counts in a theme](#using-the-counts-in-a-theme)
 - [Migrating from Post Views Counter](#migrating-from-post-views-counter)
+- [Migrating from another counter](#migrating-from-another-counter)
 - [Redis](#redis)
 - [Flushing and system cron](#flushing-and-system-cron)
 - [Popular-posts widgets (Powerkit)](#popular-posts-widgets-powerkit)
@@ -130,6 +131,25 @@ $popular = get_posts( array(
 3. **Change view-ordered queries** from Post Views Counter's ordering to `'orderby' => 'post_views'` (see [Ordering by views](#ordering-by-views)).
 4. Deactivate Post Views Counter. Keep its table until you are sure you no longer need it.
 
+## Migrating from another counter
+
+If your old counter keeps one row per post in its own table, copy its numbers into `initial_value`:
+
+```sh
+wp lvc import table wp_old_view_counts --id-column=post_id --value-column=total
+```
+
+- `<table>` is the full table name, including the prefix.
+- `--id-column` holds the post ID. `--value-column` holds the number to start from. If the old table splits counts (for example a seeded value and its own views), choose the lifetime column, usually `total`.
+- The table needs one row per post ID. If it has several, which row wins is not defined. In that case, sum or choose the rows into a new table first, and import from that table.
+- Names may contain only letters, digits and `_` (at most 64 characters). A missing table or column is an error, and nothing is written.
+- Rows with a NULL or negative value are skipped, as are post types that are not counted and posts that no longer exist.
+- The import is safe to run again. It only overwrites `initial_value`, never the views this plugin counted.
+- It never runs on its own. On a fresh install, the plugin first seeds from the Post Views Counter table if that table exists. Run `wp lvc import table` after activation, and do not run `wp lvc import pvc` after it, because that would overwrite the values you imported.
+- If the old counter buffers views (for example in Redis), flush that buffer into its table before you import. Views that are still in the buffer are not copied.
+
+Then update the theme and view-ordered queries as in steps 2 and 3 above, and turn the old counter off.
+
 ## Redis
 
 With Redis, each view is one `HINCRBY` and no MySQL write. A WP-cron job writes the counts to MySQL every flush interval.
@@ -185,6 +205,7 @@ The `adapters/powerkit.php` adapter makes the Powerkit "Posts" widget rank by th
 | `wp lvc status` | Backend in use, why it is `direct` if Redis fell back, Redis db and `maxmemory-policy`, pending counts, next flush time, table row count, warnings. |
 | `wp lvc flush` | Run one flush now. |
 | `wp lvc import pvc` | Copy Post Views Counter lifetime totals into `initial_value`. Safe to run again. |
+| `wp lvc import table <table> --id-column=<col> --value-column=<col>` | Copy another counter's values into `initial_value` (see [Migrating from another counter](#migrating-from-another-counter)). Safe to run again. |
 
 ## Data
 

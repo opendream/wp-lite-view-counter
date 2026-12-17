@@ -8,6 +8,9 @@ final class ImportTest extends WP_UnitTestCase {
 
 	private const PROBE = 'wptests_lvc_import_probe';
 
+	/** Another counter's table, named like ours: unqualified `views` or `total` would be ambiguous. */
+	private const SRC = 'wptests_old_view_counts';
+
 	private string $pvc = '';
 
 	private string $log_file = '';
@@ -41,6 +44,7 @@ final class ImportTest extends WP_UnitTestCase {
 	private function drop_tables(): void {
 		global $wpdb;
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::SRC . '`' );
 		$wpdb->query( "DROP TABLE IF EXISTS `{$this->pvc}`" );
 	}
 
@@ -236,6 +240,145 @@ final class ImportTest extends WP_UnitTestCase {
 		$this->assertTrue( $this->seeding_schema()->ensure(), 'next request retries' );
 		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
 		$this->assertSame( '42', $this->rows( self::PROBE )[ $post ]['initial_value'] );
+	}
+
+	private function create_src(): void {
+		global $wpdb;
+		$wpdb->query(
+			'CREATE TABLE `' . self::SRC . '` (
+				post_id bigint unsigned NOT NULL PRIMARY KEY,
+				initial_value bigint NOT NULL DEFAULT 0,
+				views bigint NOT NULL DEFAULT 0,
+				total bigint NULL
+			)'
+		);
+	}
+
+	private function src_row( int $id, ?int $total ): void {
+		global $wpdb;
+		$wpdb->query( $wpdb->prepare( 'REPLACE INTO `' . self::SRC . '` (post_id, views, total) VALUES (%d, 1, ' . ( null === $total ? 'NULL' : '%d' ) . ')', ...( null === $total ? array( $id ) : array( $id, $total ) ) ) );
+	}
+
+	/** @dataProvider modes */
+	public function test_table_import_copies_value_column_into_initial_value_only( bool $generated ): void {
+		global $wpdb;
+		[ $importer, $table ] = $this->importer( $generated );
+		$this->create_src();
+
+		$a     = self::factory()->post->create();
+		$b     = self::factory()->post->create();
+		$draft = self::factory()->post->create( array( 'post_status' => 'draft' ) );
+		$page  = self::factory()->post->create( array( 'post_type' => 'page' ) );
+		$null  = self::factory()->post->create();
+		$neg   = self::factory()->post->create();
+		$gone  = $neg + 1000;
+
+		$this->src_row( $a, 100 );
+		$this->src_row( $b, 50 );
+		$this->src_row( $draft, 3 );
+		$this->src_row( $page, 30 );  // Not a counted type.
+		$this->src_row( $gone, 10 );  // Post no longer exists.
+		$this->src_row( $null, null ); // V23: NULL skipped.
+		$this->src_row( $neg, -5 );   // V23: below 0 skipped.
+
+		$seed = $generated
+			? "INSERT INTO `{$table}` (post_id, views) VALUES ({$b}, 7)"
+			: "INSERT INTO `{$table}` (post_id, views, total) VALUES ({$b}, 7, 7)";
+		$wpdb->query( $seed );
+
+		$this->assertSame( 3, $importer->table( self::SRC, 'post_id', 'total' ) );
+		$expected = array(
+			$a     => array( 'initial_value' => '100', 'views' => '0', 'total' => '100' ),
+			$b     => array( 'initial_value' => '50', 'views' => '7', 'total' => '57' ),
+			$draft => array( 'initial_value' => '3', 'views' => '0', 'total' => '3' ),
+		);
+		$this->assertSame( $expected, $this->rows( $table ) );
+		$this->assert_total_invariant( $table );
+
+		// Rerun: same table (V16).
+		$this->assertSame( 3, $importer->table( self::SRC, 'post_id', 'total' ) );
+		$this->assertSame( $expected, $this->rows( $table ) );
+
+		// New source value replaces initial_value only; views stay (V4).
+		$this->src_row( $b, 80 );
+		$this->assertSame( 3, $importer->table( self::SRC, 'post_id', 'total' ) );
+		$this->assertSame( array( 'initial_value' => '80', 'views' => '7', 'total' => '87' ), $this->rows( $table )[ $b ] );
+		$this->assert_total_invariant( $table );
+		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
+	}
+
+	public static function bad_identifiers(): array {
+		$ok = self::SRC;
+		return array(
+			'table with ;'        => array( "{$ok}; DROP TABLE x", 'post_id', 'total', 'table name' ),
+			'table with -'        => array( 'old-counts', 'post_id', 'total', 'table name' ),
+			'table with backtick' => array( "{$ok}`", 'post_id', 'total', 'table name' ),
+			'table too long'      => array( str_repeat( 'a', 65 ), 'post_id', 'total', 'table name' ),
+			'empty table'         => array( '', 'post_id', 'total', 'table name' ),
+			'id column space'     => array( $ok, 'post id', 'total', 'id column' ),
+			'value column dot'    => array( $ok, 'post_id', 'src.total', 'value column' ),
+			'empty value column'  => array( $ok, 'post_id', '', 'value column' ),
+		);
+	}
+
+	/** @dataProvider bad_identifiers */
+	public function test_table_import_rejects_bad_identifiers_before_any_query( string $src, string $id, string $value, string $label ): void {
+		[ $importer ] = $this->importer( true );
+		$queries      = 0;
+		$count        = static function ( string $q ) use ( &$queries ): string {
+			++$queries;
+			return $q;
+		};
+		add_filter( 'query', $count );
+		try {
+			$importer->table( $src, $id, $value );
+			$this->fail( 'expected RuntimeException' );
+		} catch ( RuntimeException $e ) {
+			$this->assertStringStartsWith( "Invalid {$label} ", $e->getMessage() );
+		} finally {
+			remove_filter( 'query', $count );
+		}
+		$this->assertSame( 0, $queries, 'V23: error before any query' );
+	}
+
+	public function test_table_import_missing_table_or_column_errors_without_writes(): void {
+		[ $importer, $table ] = $this->importer( true );
+		$post = self::factory()->post->create();
+
+		ob_start();
+		try {
+			$importer->table( 'wptests_no_such_table', 'post_id', 'total' );
+			$this->fail( 'expected RuntimeException' );
+		} catch ( RuntimeException $e ) {
+			$this->assertSame( 'Table wptests_no_such_table not found', $e->getMessage() );
+		}
+
+		$this->create_src();
+		$this->src_row( $post, 9 );
+		$cases = array(
+			array( 'post_id', 'count', 'Column count not found in table ' . self::SRC ),
+			array( 'pos__id', 'total', 'Column pos__id not found in table ' . self::SRC ), // LIKE would match post_id.
+		);
+		foreach ( $cases as [ $id, $value, $message ] ) {
+			try {
+				$importer->table( self::SRC, $id, $value );
+				$this->fail( "expected RuntimeException for {$id}/{$value}" );
+			} catch ( RuntimeException $e ) {
+				$this->assertSame( $message, $e->getMessage() );
+			}
+		}
+		$this->assertSame( '', ob_get_clean(), 'no wpdb error HTML printed' );
+		$this->assertSame( array(), $this->rows( $table ) );
+	}
+
+	public function test_table_import_column_names_are_case_insensitive(): void {
+		[ $importer, $table ] = $this->importer( true );
+		$this->create_src();
+		$post = self::factory()->post->create();
+		$this->src_row( $post, 12 );
+
+		$this->assertSame( 1, $importer->table( self::SRC, 'POST_ID', 'Total' ) );
+		$this->assertSame( '12', $this->rows( $table )[ $post ]['initial_value'] );
 	}
 
 	public function test_real_schema_factory_seeds_on_install(): void {
