@@ -22,7 +22,6 @@ final class ViewsTable extends \WP_List_Table {
 
 	private \wpdb $db;
 
-
 	/** @param string[] $types Counted post types. */
 	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db ) {
 		parent::__construct( array( 'singular' => 'lvc-post', 'plural' => 'lvc-posts', 'ajax' => false ) );
