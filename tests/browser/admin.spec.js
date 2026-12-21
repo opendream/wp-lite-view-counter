@@ -1,4 +1,4 @@
-// I.admin: Dashboard > Post views as the e2e admin.
+// I.admin: Dashboard > View counts as the e2e admin.
 const { test, expect } = require( '@playwright/test' );
 const { execFileSync } = require( 'node:child_process' );
 const { randomBytes } = require( 'node:crypto' );
@@ -22,7 +22,7 @@ function seedPosts() {
 	return { tag, low: `lvc admin ${ tag } 5`, high: `lvc admin ${ tag } 40`, none: `lvc admin ${ tag } 0` };
 }
 
-test( 'Post views page: sort by Total, filter, screenshot', async ( { page }, testInfo ) => {
+test( 'View counts page: sort by Total, filter, screenshot', async ( { page }, testInfo ) => {
 	const posts = seedPosts();
 	wp( 'user', 'update', 'admin', `--user_pass=${ PASSWORD }` );
 
@@ -32,7 +32,7 @@ test( 'Post views page: sort by Total, filter, screenshot', async ( { page }, te
 	await page.click( '#wp-submit' );
 
 	await page.goto( '/wp-admin/index.php?page=lvc-views&s=' + encodeURIComponent( `lvc admin ${ posts.tag }` ) );
-	await expect( page.locator( 'h1' ) ).toHaveText( 'Post views' );
+	await expect( page.locator( 'h1' ) ).toHaveText( 'View counts' );
 	const titles = () => page.locator( 'table.wp-list-table tbody .row-title' ).allTextContents();
 	expect( await titles() ).toEqual( [ posts.high, posts.low, posts.none ] );
 
@@ -46,11 +46,11 @@ test( 'Post views page: sort by Total, filter, screenshot', async ( { page }, te
 	await page.locator( 'p.search-box input[type=submit]' ).click();
 	expect( await titles() ).toEqual( [ posts.none ] );
 
-	await page.screenshot( { path: testInfo.outputPath( 'post-views.png' ), fullPage: true } );
-	await page.screenshot( { path: 'test-results/post-views.png', fullPage: true } );
+	await page.screenshot( { path: testInfo.outputPath( 'view-counts.png' ), fullPage: true } );
+	await page.screenshot( { path: 'test-results/view-counts.png', fullPage: true } );
 } );
 
-test( 'Post views page: search from page 2 returns to page 1, one toggle button per row', async ( { page } ) => {
+test( 'View counts page: search from page 2 returns to page 1, one toggle button per row', async ( { page } ) => {
 	const tag = randomBytes( 3 ).toString( 'hex' );
 	wp( 'eval', `for ( $i = 1; $i <= 22; $i++ ) { wp_insert_post( array( 'post_title' => 'lvc page ${ tag } ' . $i, 'post_status' => 'publish' ) ); }` );
 	wp( 'user', 'update', 'admin', `--user_pass=${ PASSWORD }` );

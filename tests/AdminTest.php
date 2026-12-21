@@ -82,7 +82,7 @@ final class AdminTest extends WP_UnitTestCase {
 
 	public function test_page_prints_nothing_without_the_capability(): void {
 		$this->assertSame( '', $this->render_page( array(), 'author' ) );
-		$this->assertStringContainsString( 'Post views', $this->render_page( array(), 'editor' ) );
+		$this->assertStringContainsString( 'View counts', $this->render_page( array(), 'editor' ) );
 	}
 
 	public function test_parse_keeps_valid_values(): void {
@@ -307,7 +307,7 @@ final class AdminTest extends WP_UnitTestCase {
 		$html          = $this->render_signed_in( array( 'lvc_has' => 'with', 's' => 'a' ) );
 		$writes        = array_filter( array_column( $wpdb->queries, 0 ), static fn ( string $sql ): bool => 1 === preg_match( $write, $sql ) );
 
-		$this->assertStringContainsString( 'Post views', $html );
+		$this->assertStringContainsString( 'View counts', $html );
 		$this->assertNotEmpty( $wpdb->queries, 'SAVEQUERIES recorded the page load' );
 		$this->assertSame( array(), array_values( $writes ) );
 	}

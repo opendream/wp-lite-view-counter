@@ -5,7 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Sort choices of the Post views page (I.admin). */
+/** Sort choices of the View counts page (I.admin). */
 enum Sort: string {
 	case Total = 'total';
 	case Title = 'title';
@@ -38,7 +38,7 @@ enum Has: string {
 }
 
 /**
- * Validated request of the Post views page: a param outside its I.admin allowlist
+ * Validated request of the View counts page: a param outside its I.admin allowlist
  * gets its default (V24).
  */
 final class ViewsRequest {
@@ -116,7 +116,7 @@ final class ViewsRequest {
 }
 
 /**
- * Dashboard > Post views (I.admin): a read-only list of counted posts with their views.
+ * Dashboard > View counts (I.admin): a read-only list of counted posts with their views.
  * Writes nothing (V24).
  */
 final class AdminPage {
@@ -139,8 +139,8 @@ final class AdminPage {
 	/** `admin_menu` action. False when the user lacks the capability. */
 	public function register_menu(): string|false {
 		return add_dashboard_page(
-			__( 'Post views', 'wp-lite-view-counter' ),
-			__( 'Post views', 'wp-lite-view-counter' ),
+			__( 'View counts', 'wp-lite-view-counter' ),
+			__( 'View counts', 'wp-lite-view-counter' ),
 			self::CAPABILITY,
 			self::SLUG,
 			array( $this, 'render' )
@@ -235,7 +235,7 @@ final class AdminPage {
 
 		$types = $this->config->post_types();
 		if ( array() === $types ) {
-			echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'Post views', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
+			echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'View counts', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
 			echo '<div class="notice notice-warning inline"><p>' . esc_html__( 'No post types are counted. Set LVC_POST_TYPES or the lvc_post_types filter.', 'wp-lite-view-counter' ) . '</p></div></div>';
 			return;
 		}
@@ -245,7 +245,7 @@ final class AdminPage {
 		$table->prepare_items();
 
 		echo '<style>.column-type{width:9em}.column-date{width:10em}.column-imported,.column-counted,.column-total{width:8em}.wp-list-table .column-imported,.wp-list-table .column-counted,.wp-list-table .column-total{text-align:right}.wp-list-table th.column-total a{display:flex;justify-content:flex-end}.lvc-status{margin:1em 0}</style>';
-		echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'Post views', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
+		echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'View counts', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
 		$this->status_line();
 		$table->views();
 		echo '<form method="get">' . $this->hidden_fields( $request, array() );
