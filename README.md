@@ -8,7 +8,7 @@ A WordPress plugin that counts views of single posts and ranks posts by them, bu
 - **No postmeta writes.** Counting a view does not invalidate WordPress's cached query results.
 - **No `GROUP BY`.** Ordering by views adds one `LEFT JOIN` and nothing else.
 
-> **Status: 0.1.0, early release.** Fully tested in Docker (PHPUnit, WP-CLI and browser tests), but not yet used in production. The Powerkit adapter has not yet been tested against a real Powerkit install. Please report problems in the issue tracker.
+> **Status: 0.2.0, early release.** Fully tested in Docker (PHPUnit, WP-CLI and browser tests), but not yet used in production. The Powerkit adapter has not yet been tested against a real Powerkit install. Please report problems in the issue tracker.
 
 It counts lifetime totals only. There is no daily or monthly history, no unique-visitor de-duplication and no multisite network activation. The one wp-admin screen, Dashboard › Post views (editors and admins), lists posts with their imported, counted and total views, with sort, filters and the flush status.
 

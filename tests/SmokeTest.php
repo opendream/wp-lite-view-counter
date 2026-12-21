@@ -5,7 +5,7 @@ final class SmokeTest extends WP_UnitTestCase {
 
 	public function test_plugin_is_loaded(): void {
 		$this->assertTrue( defined( 'LVC_VERSION' ) );
-		$this->assertSame( '0.1.0', LVC_VERSION );
+		$this->assertSame( '0.2.0', LVC_VERSION );
 	}
 
 	public function test_harness_matches_c17(): void {
