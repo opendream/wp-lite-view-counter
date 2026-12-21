@@ -33,6 +33,7 @@ require_once __DIR__ . '/includes/Endpoint.php';
 require_once __DIR__ . '/includes/Beacon.php';
 require_once __DIR__ . '/includes/Uninstaller.php';
 require_once __DIR__ . '/includes/Cli.php';
+require_once __DIR__ . '/includes/Admin.php';
 require_once __DIR__ . '/includes/functions.php';
 
 // Integrations with themes and widget plugins (C18); each hooks only its own filters.
@@ -44,6 +45,8 @@ unset( $lvc_adapter );
 add_action( 'plugins_loaded', static fn () => LVC\schema()->ensure(), 1 );
 add_filter( 'the_posts', static fn ( $posts ) => LVC\reader()->prime( $posts ), 10, 1 );
 add_action( 'pre_get_posts', static fn ( WP_Query $query ) => LVC\ordering()->tag( $query ) );
+add_action( 'admin_menu', static fn () => LVC\admin()->register_menu() );
+add_filter( 'posts_where', static fn ( $where, WP_Query $query ) => LVC\admin()->where( $where, $query ), 10, 2 );
 add_action( 'rest_api_init', static fn () => LVC\endpoint()->register_rest() );
 add_action( 'wp_ajax_nopriv_' . LVC\Endpoint::AJAX_ACTION, static fn () => LVC\endpoint()->ajax() );
 add_action( 'wp_ajax_' . LVC\Endpoint::AJAX_ACTION, static fn () => LVC\endpoint()->ajax() );
