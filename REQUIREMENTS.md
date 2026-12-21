@@ -40,7 +40,7 @@ In scope:
 Out of scope for v1:
 
 - per-day, per-week or per-month history (only lifetime totals);
-- reports and charts in wp-admin;
+- charts and per-period reports in wp-admin (a read-only list of lifetime totals was added on 2026-12-21: editors asked to see which posts are read without running WP-CLI; per-day history waits for its own design, since it changes the write path);
 - multisite network activation;
 - exact de-duplication of unique visitors;
 - an `apcu` buffer backend (dropped 2026-12-16: each server keeps its own counts, a PHP-FPM restart loses unflushed counts, and APCu cannot move the pending set aside atomically for a flush);
