@@ -10,7 +10,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 
 - C1: PHP 8.1+, WordPress 6.4+. No implicit nullable parameters.
 - C2: single site only. Multisite network activation out of scope.
-- C3: lifetime totals only. No per-day/week/month history, no wp-admin reports or charts, no unique-visitor de-duplication, no rate limiting.
+- C3: lifetime totals only. No per-day/week/month history, no charts, no unique-visitor de-duplication, no rate limiting. wp-admin gets one read-only list (I.admin, 2026-12-21). Per-day history (period filter on I.admin) = v1.1 design item.
 - C4: v1 buffer backends: `redis` and `direct`. `apcu` dropped; `file` and CSV import in v1.1 (REQUIREMENTS.md "Out of scope").
 - C5: config by constants only, no settings page: `LVC_BACKEND` (`redis`|`direct`), `LVC_ENDPOINT` (`rest`|`ajax`, default `rest`), `LVC_REDIS_DB` (default 15), `LVC_FLUSH_INTERVAL` (seconds, default 300), `LVC_POST_TYPES` (comma list, default `post`). Unset `LVC_BACKEND` → `redis` when the `Redis` class exists and a host is configured, else `direct`.
 - C6: Redis connection from `LVC_REDIS_HOST`, `LVC_REDIS_PORT`, `LVC_REDIS_PASSWORD`, falling back to `WP_REDIS_HOST`, `WP_REDIS_PORT`, `WP_REDIS_PASSWORD`. phpredis only. Object-cache db = `WP_REDIS_DATABASE` (default 0), read only for the V21 check.
@@ -44,6 +44,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - I.schema: option `lvc_schema_version` (install marker, not view data).
 - I.uninstall: `uninstall.php` drops the table only when `LVC_DROP_TABLE_ON_UNINSTALL` is true.
 - I.pvc: source `{prefix}post_views` rows with `type = 4` and `period = 'total'`.
+- I.admin: wp-admin page Dashboard › Post views (`add_dashboard_page`, slug `lvc-views`), capability `edit_others_posts`. Lists published posts of counted types, 20 per page: title (Edit, View links), type, published date, `initial_value` (Imported), `views` (Counted), `total`. Sort: `orderby` ∈ `total` (default) | `title` | `date`, `order` ∈ `asc` | `desc` (default `desc`). Filters: `lvc_has` ∈ `all` (default) | `with` (`total` > 0) | `none` (no row or `total` = 0) as view links with counts; `post_type` (counted types; dropdown only when > 1 counted); `m` (publish month `YYYYMM`); `cat` (term id; dropdown only when `post` counted); `s` (title search). Status line: flush interval, pending posts and views, next flush, backend; same report as `wp lvc status`.
 - I.powerkit: adapter on `powerkit_widget_featured_posts_args` mapping `orderby=pk_post_views` → cached `post__in`.
 
 ## §V
@@ -71,6 +72,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 - V21: `WP_REDIS_HOST` set, resolved LVC host + port equal to `WP_REDIS_HOST` + `WP_REDIS_PORT` (default 6379), and `LVC_REDIS_DB` equal to the object-cache db (C6) → backend `direct`, `direct_reason` names the clash. No Redis connection made.
 - V22: install with `lvc_schema_version` unset and `{prefix}post_views` present seeds `initial_value` from PVC (V16 rules) as an install step. PVC table missing → seed skipped, step succeeds. Marker saved → seed never runs again from install.
 - V23: table import: `<table>`, `--id-column`, `--value-column` each match `^[A-Za-z0-9_]{1,64}$`, else error before any query. Missing table or column → error, no write. Source rows with value NULL or < 0 skipped. Never runs from install (only PVC seeds, V22).
+- V24: I.admin page load writes nothing (no INSERT/UPDATE/DELETE, no option, meta or transient write; checked with `SAVEQUERIES`). User without `edit_others_posts` → no page, no query. Request param outside its I.admin allowlist → that param's default; raw values never reach SQL. Missing row shows 0 and sorts as 0 (V3).
 
 ## §T
 
@@ -94,6 +96,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T16 | x | README: config constants, system cron, Redis policy and db 0 hosts, double-count limit, theme migration, widget time frames, `get_posts()` ordering limit, rollout lessons | C10,C12,C13,C15,C16,C19 |
 | T17 | x | object-cache db guard: `LVC_REDIS_DB` clash with the object-cache db on the same server → `direct` with reason; test clash, other db, other host | V9,V21,C6 |
 | T18 | x | generic table import: `wp lvc import table <table> --id-column --value-column` into `initial_value`; identifier check, skip rules, idempotent; README "migrating from another counter" | V4,V5,V16,V23,I.cli |
+| T19 | . | admin stats page: Dashboard › Post views list (filters, sort, status line); tests: capability, allowlist fallback, each sort, each filter, zero writes; browser screenshot vs design; README line on the page | V3,V13,V24,I.admin,C3 |
 
 ## §B
 
