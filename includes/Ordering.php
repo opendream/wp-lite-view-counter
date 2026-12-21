@@ -67,7 +67,7 @@ final class Ordering {
 		$direction = 'ASC' === strtoupper( (string) $query->get( 'order' ) ) ? 'ASC' : 'DESC';
 
 		$clauses['join']    = ( $clauses['join'] ?? '' ) . " LEFT JOIN `{$table}` AS {$alias} ON {$alias}.post_id = {$posts}.ID";
-		$clauses['orderby'] = "COALESCE({$alias}.total, 0) {$direction}, {$posts}.post_date DESC";
+		$clauses['orderby'] = "COALESCE({$alias}.total, 0) {$direction}, {$posts}.post_date DESC, {$posts}.ID DESC";
 
 		return $clauses;
 	}

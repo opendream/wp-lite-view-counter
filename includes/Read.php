@@ -13,11 +13,13 @@ defined( 'ABSPATH' ) || exit;
  */
 final class Reader {
 
+	private const ZEROS = array( 'initial_value' => 0, 'views' => 0, 'total' => 0 );
+
 	private \wpdb $db;
 
 	private Schema $schema;
 
-	/** @var array<int, int> post_id => total, missing rows cached as 0 */
+	/** @var array<int, array{initial_value: int, views: int, total: int}> post_id => counts, missing rows cached as zeros */
 	private array $cache = array();
 
 	public function __construct( \wpdb $db, Schema $schema ) {
@@ -26,8 +28,13 @@ final class Reader {
 	}
 
 	public function get( int $post_id ): int {
+		return $this->breakdown( $post_id )['total'];
+	}
+
+	/** @return array{initial_value: int, views: int, total: int} */
+	public function breakdown( int $post_id ): array {
 		if ( $post_id <= 0 ) {
-			return 0;
+			return self::ZEROS;
 		}
 		if ( ! isset( $this->cache[ $post_id ] ) ) {
 			$this->load( array( $post_id ) );
@@ -62,13 +69,13 @@ final class Reader {
 	/** @param int[] $ids positive, not yet cached */
 	private function load( array $ids ): void {
 		foreach ( $ids as $id ) {
-			$this->cache[ $id ] = 0;
+			$this->cache[ $id ] = self::ZEROS;
 		}
 
 		$table      = $this->schema->table();
 		$list       = implode( ',', array_map( 'intval', $ids ) );
 		$suppressed = $this->db->suppress_errors( true );
-		$rows       = $this->db->get_results( "SELECT post_id, total FROM `{$table}` WHERE post_id IN ({$list})", ARRAY_A );
+		$rows       = $this->db->get_results( "SELECT post_id, initial_value, views, total FROM `{$table}` WHERE post_id IN ({$list})", ARRAY_A );
 		$error      = $this->db->last_error;
 		$this->db->suppress_errors( $suppressed );
 
@@ -76,7 +83,11 @@ final class Reader {
 			error_log( sprintf( '[lvc] read failed: %s', $error ) );
 		}
 		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			$this->cache[ (int) $row['post_id'] ] = (int) $row['total'];
+			$this->cache[ (int) $row['post_id'] ] = array(
+				'initial_value' => (int) $row['initial_value'],
+				'views'         => (int) $row['views'],
+				'total'         => (int) $row['total'],
+			);
 		}
 	}
 }
