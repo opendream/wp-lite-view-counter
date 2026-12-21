@@ -49,3 +49,29 @@ test( 'Post views page: sort by Total, filter, screenshot', async ( { page }, te
 	await page.screenshot( { path: testInfo.outputPath( 'post-views.png' ), fullPage: true } );
 	await page.screenshot( { path: 'test-results/post-views.png', fullPage: true } );
 } );
+
+test( 'Post views page: search from page 2 returns to page 1, one toggle button per row', async ( { page } ) => {
+	const tag = randomBytes( 3 ).toString( 'hex' );
+	wp( 'eval', `for ( $i = 1; $i <= 22; $i++ ) { wp_insert_post( array( 'post_title' => 'lvc page ${ tag } ' . $i, 'post_status' => 'publish' ) ); }` );
+	wp( 'user', 'update', 'admin', `--user_pass=${ PASSWORD }` );
+
+	await page.goto( '/wp-login.php' );
+	await page.fill( '#user_login', 'admin' );
+	await page.fill( '#user_pass', PASSWORD );
+	await page.click( '#wp-submit' );
+
+	await page.goto( '/wp-admin/index.php?page=lvc-views&paged=2&s=' + encodeURIComponent( `lvc page ${ tag }` ) );
+	await expect( page.locator( 'table.wp-list-table tbody tr' ) ).toHaveCount( 2 );
+	await expect( page.locator( 'table.wp-list-table tbody .toggle-row' ) ).toHaveCount( 2 );
+
+	await page.fill( '#lvc-search', `lvc page ${ tag } 1` );
+	await page.locator( 'p.search-box input[type=submit]' ).click();
+	await expect( page ).not.toHaveURL( /paged=/ );
+	await expect( page.locator( 'table.wp-list-table tbody tr' ) ).not.toHaveCount( 0 );
+
+	await page.goto( '/wp-admin/index.php?page=lvc-views&s=' + encodeURIComponent( `lvc page ${ tag }` ) );
+	await page.fill( '#current-page-selector', '2' );
+	await page.press( '#current-page-selector', 'Enter' );
+	await expect( page ).toHaveURL( /paged=2/ );
+	await expect( page.locator( 'table.wp-list-table tbody tr' ) ).toHaveCount( 2 );
+} );
