@@ -160,13 +160,16 @@ final class AdminPage {
 		}
 
 		$clause = $this->has_clause( $request->has );
-		$filter = static fn ( $where ) => is_string( $where ) ? $where . $clause : $where;
-		add_filter( 'posts_where', $filter );
+		$query  = new \WP_Query();
+		$filter = static fn ( $where, \WP_Query $q ) => $q === $query && is_string( $where ) ? $where . $clause : $where;
+		add_filter( 'posts_where', $filter, 10, 2 );
 		try {
-			return new \WP_Query( $args );
+			$query->query( $args );
 		} finally {
-			remove_filter( 'posts_where', $filter );
+			remove_filter( 'posts_where', $filter, 10 );
 		}
+
+		return $query;
 	}
 
 	/** The category and its descendants, read-only. @return int[] */
