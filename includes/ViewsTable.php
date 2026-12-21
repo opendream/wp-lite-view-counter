@@ -11,6 +11,8 @@ defined( 'ABSPATH' ) || exit;
  */
 final class ViewsTable extends \WP_List_Table {
 
+	public const PAGE_FORM = 'lvc-page-form';
+
 	private ViewsRequest $request;
 
 	/** @var string[] */
@@ -20,25 +22,19 @@ final class ViewsTable extends \WP_List_Table {
 
 	private \wpdb $db;
 
-	private Schema $schema;
-
-	/** @var array<int, array{initial_value: int, views: int, total: int}> */
-	private array $counts = array();
 
 	/** @param string[] $types Counted post types. */
-	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db, Schema $schema ) {
+	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db ) {
 		parent::__construct( array( 'singular' => 'lvc-post', 'plural' => 'lvc-posts', 'ajax' => false ) );
 		$this->request = $request;
 		$this->types   = $types;
 		$this->page    = $page;
 		$this->db      = $db;
-		$this->schema  = $schema;
 	}
 
 	public function prepare_items(): void {
-		$query       = new \WP_Query( $this->request->query_args( $this->types ) );
+		$query       = $this->page->list_query( $this->request, $this->types );
 		$this->items = $query->posts;
-		$this->load_counts( array_map( static fn ( \WP_Post $p ): int => $p->ID, $this->items ) );
 		$this->set_pagination_args(
 			array(
 				'total_items' => (int) $query->found_posts,
@@ -129,7 +125,9 @@ final class ViewsTable extends \WP_List_Table {
 	protected function display_tablenav( $which ): void {
 		echo '<div class="tablenav ' . esc_attr( $which ) . '">';
 		$this->extra_tablenav( $which );
+		ob_start();
 		$this->pagination( $which );
+		echo preg_replace( "/name='paged'/", "name='paged' form='" . self::PAGE_FORM . "'", (string) ob_get_clean() );
 		echo '</div>';
 	}
 
@@ -149,13 +147,29 @@ final class ViewsTable extends \WP_List_Table {
 		$title   = '' === trim( $item->post_title ) ? __( '(no title)', 'wp-lite-view-counter' ) : $item->post_title;
 		$edit    = get_edit_post_link( $item->ID );
 		$heading = null === $edit ? esc_html( $title ) : sprintf( '<a class="row-title" href="%s">%s</a>', esc_url( $edit ), esc_html( $title ) );
+
+		return '<strong>' . $heading . '</strong>';
+	}
+
+	/**
+	 * Edit and View links, with the one small-screen toggle button row_actions() adds.
+	 *
+	 * @param \WP_Post $item
+	 * @param string   $column_name
+	 * @param string   $primary
+	 */
+	protected function handle_row_actions( $item, $column_name, $primary ): string {
+		if ( $column_name !== $primary ) {
+			return '';
+		}
 		$actions = array();
+		$edit    = get_edit_post_link( $item->ID );
 		if ( null !== $edit ) {
 			$actions['edit'] = sprintf( '<a href="%s">%s</a>', esc_url( $edit ), esc_html__( 'Edit', 'wp-lite-view-counter' ) );
 		}
 		$actions['view'] = sprintf( '<a href="%s">%s</a>', esc_url( (string) get_permalink( $item ) ), esc_html__( 'View', 'wp-lite-view-counter' ) );
 
-		return '<strong>' . $heading . '</strong>' . $this->row_actions( $actions );
+		return $this->row_actions( $actions );
 	}
 
 	/** @param \WP_Post $item */
@@ -172,36 +186,17 @@ final class ViewsTable extends \WP_List_Table {
 
 	/** @param \WP_Post $item */
 	protected function column_imported( $item ): string {
-		return esc_html( number_format_i18n( $this->counts[ $item->ID ]['initial_value'] ?? 0 ) );
+		return esc_html( number_format_i18n( reader()->breakdown( $item->ID )['initial_value'] ) );
 	}
 
 	/** @param \WP_Post $item */
 	protected function column_counted( $item ): string {
-		return esc_html( number_format_i18n( $this->counts[ $item->ID ]['views'] ?? 0 ) );
+		return esc_html( number_format_i18n( reader()->breakdown( $item->ID )['views'] ) );
 	}
 
 	/** @param \WP_Post $item */
 	protected function column_total( $item ): string {
-		return esc_html( number_format_i18n( $this->counts[ $item->ID ]['total'] ?? 0 ) );
-	}
-
-	/** One read for the page's posts; a missing row stays absent and shows 0 (V3). */
-	private function load_counts( array $ids ): void {
-		if ( array() === $ids ) {
-			return;
-		}
-		$list       = implode( ',', array_map( 'intval', $ids ) );
-		$suppressed = $this->db->suppress_errors( true );
-		$rows       = $this->db->get_results( "SELECT post_id, initial_value, views, total FROM `{$this->schema->table()}` WHERE post_id IN ({$list})", ARRAY_A );
-		$this->db->suppress_errors( $suppressed );
-
-		foreach ( is_array( $rows ) ? $rows : array() as $row ) {
-			$this->counts[ (int) $row['post_id'] ] = array(
-				'initial_value' => (int) $row['initial_value'],
-				'views'         => (int) $row['views'],
-				'total'         => (int) $row['total'],
-			);
-		}
+		return esc_html( number_format_i18n( reader()->breakdown( $item->ID )['total'] ) );
 	}
 
 	/** Publish months of the counted types, newest first. */

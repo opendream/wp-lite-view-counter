@@ -71,17 +71,19 @@ final class ViewsRequest {
 		$type  = $text( self::TYPE_PARAM );
 		$type  = null !== $type && in_array( $type, $counted_types, true ) ? $type : null;
 		$month = $text( 'm' );
-		$month = null !== $month && 1 === preg_match( '/^\d{6}$/', $month ) ? (int) $month : 0;
-		$cat   = null !== $text( 'cat' ) ? absint( $text( 'cat' ) ) : 0;
+		$month = null !== $month && 1 === preg_match( '/^\d{4}(0[1-9]|1[0-2])$/', $month ) ? (int) $month : 0;
+		$cat   = $text( 'cat' );
+		$cat   = null !== $cat && 1 === preg_match( '/^\d+$/', $cat ) ? (int) $cat : 0;
 		$s     = null !== $text( 's' ) ? trim( sanitize_text_field( wp_unslash( (string) $text( 's' ) ) ) ) : '';
-		$paged = null !== $text( 'paged' ) ? max( 1, absint( $text( 'paged' ) ) ) : 1;
+		$paged = $text( 'paged' );
+		$paged = null !== $paged && 1 === preg_match( '/^\d+$/', $paged ) ? max( 1, (int) $paged ) : 1;
 
 		return new self( $sort, $order, $has, $type, $month, $cat, $s, $paged );
 	}
 
 	/**
-	 * WP_Query arguments. Not cached: the page must show counts as flushed now, and the
-	 * `lvc_has` filter would otherwise be cached across flushes.
+	 * WP_Query arguments, except the category and views filters (AdminPage::list_query).
+	 * Not cached: the page must show counts as flushed now.
 	 *
 	 * @param string[] $counted_types
 	 * @return array<string, mixed>
@@ -92,23 +94,20 @@ final class ViewsRequest {
 			'post_status'         => 'publish',
 			'posts_per_page'      => self::PER_PAGE,
 			'paged'               => $this->paged,
-			'orderby'             => $this->sort->orderby(),
+			'orderby'             => Sort::Total === $this->sort ? $this->sort->orderby() : array(
+				$this->sort->orderby() => strtoupper( $this->order->value ),
+				'ID'                   => strtoupper( $this->order->value ),
+			),
 			'order'               => strtoupper( $this->order->value ),
 			'ignore_sticky_posts' => true,
 			'cache_results'       => false,
 		);
 
-		if ( Has::All !== $this->has ) {
-			$args[ self::HAS_VAR ] = $this->has->value;
-		}
 		if ( $this->month > 0 ) {
 			$args['m'] = $this->month;
 		}
-		if ( $this->cat > 0 ) {
-			$args['cat'] = $this->cat;
-		}
 		if ( '' !== $this->search ) {
-			$args['s']              = $this->search;
+			$args['s']              = wp_slash( $this->search );
 			$args['search_columns'] = array( 'post_title' );
 		}
 
@@ -149,20 +148,59 @@ final class AdminPage {
 	}
 
 	/**
-	 * `posts_where` filter: the `lvc_has` views filter (I.admin).
+	 * The page's posts query. The views filter is attached to this query only, and the category
+	 * is expanded here without `cat`, whose child lookup may write the `category_children` option (V24).
 	 *
-	 * @param mixed $where
-	 * @return mixed
+	 * @param string[] $types
 	 */
-	public function where( $where, \WP_Query $query ) {
-		$has = Has::tryFrom( (string) $query->get( ViewsRequest::HAS_VAR ) );
-		if ( null === $has || Has::All === $has || ! is_string( $where ) ) {
-			return $where;
+	public function list_query( ViewsRequest $request, array $types ): \WP_Query {
+		$args = $request->query_args( $types );
+		if ( $request->cat > 0 ) {
+			$args['category__in'] = $this->category_family( $request->cat );
 		}
 
+		$clause = $this->has_clause( $request->has );
+		$filter = static fn ( $where ) => is_string( $where ) ? $where . $clause : $where;
+		add_filter( 'posts_where', $filter );
+		try {
+			return new \WP_Query( $args );
+		} finally {
+			remove_filter( 'posts_where', $filter );
+		}
+	}
+
+	/** The category and its descendants, read-only. @return int[] */
+	private function category_family( int $cat ): array {
+		$parents = get_terms(
+			array(
+				'taxonomy'     => 'category',
+				'fields'       => 'id=>parent',
+				'hide_empty'   => false,
+				'hierarchical' => false,
+			)
+		);
+		$parents = is_array( $parents ) ? array_map( 'intval', $parents ) : array();
+		$family  = array( $cat );
+		do {
+			$grew = false;
+			foreach ( $parents as $id => $parent ) {
+				if ( ! in_array( $id, $family, true ) && in_array( $parent, $family, true ) ) {
+					$family[] = $id;
+					$grew     = true;
+				}
+			}
+		} while ( $grew );
+
+		return $family;
+	}
+
+	private function has_clause( Has $has ): string {
+		if ( Has::All === $has ) {
+			return '';
+		}
 		$not = Has::None === $has ? 'NOT ' : '';
 
-		return $where . " AND {$this->db->posts}.ID {$not}IN (SELECT post_id FROM `{$this->schema->table()}` WHERE total > 0)";
+		return " AND {$this->db->posts}.ID {$not}IN (SELECT post_id FROM `{$this->schema->table()}` WHERE total > 0)";
 	}
 
 	/**
@@ -200,21 +238,40 @@ final class AdminPage {
 		}
 
 		$request = ViewsRequest::parse( $_GET, $types );
-		$table   = new ViewsTable( $request, $types, $this, $this->db, $this->schema );
+		$table   = new ViewsTable( $request, $types, $this, $this->db );
 		$table->prepare_items();
 
 		echo '<style>.column-type{width:9em}.column-date{width:10em}.column-imported,.column-counted,.column-total{width:8em}.wp-list-table .column-imported,.wp-list-table .column-counted,.wp-list-table .column-total{text-align:right}.wp-list-table th.column-total a{display:flex;justify-content:flex-end}.lvc-status{margin:1em 0}</style>';
 		echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'Post views', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
 		$this->status_line();
 		$table->views();
-		echo '<form method="get"><input type="hidden" name="page" value="' . esc_attr( self::SLUG ) . '">';
-		printf( '<input type="hidden" name="orderby" value="%s"><input type="hidden" name="order" value="%s">', esc_attr( $request->sort->value ), esc_attr( $request->order->value ) );
-		if ( Has::All !== $request->has ) {
-			printf( '<input type="hidden" name="%s" value="%s">', esc_attr( ViewsRequest::HAS_VAR ), esc_attr( $request->has->value ) );
-		}
+		echo '<form method="get">' . $this->hidden_fields( $request, array() );
 		$table->search_box_html();
 		$table->display();
-		echo '</form></div>';
+		echo '</form>';
+		echo '<form method="get" id="' . esc_attr( ViewsTable::PAGE_FORM ) . '">' . $this->hidden_fields( $request, array_filter( array( ViewsRequest::TYPE_PARAM => $request->type, 'm' => $request->month > 0 ? (string) $request->month : null, 'cat' => $request->cat > 0 ? (string) $request->cat : null, 's' => '' === $request->search ? null : $request->search ) ) ) . '</form></div>';
+	}
+
+	/**
+	 * Hidden inputs that keep the page, sort and views filter across a form submit.
+	 *
+	 * @param array<string, string> $more
+	 */
+	private function hidden_fields( ViewsRequest $request, array $more ): string {
+		$fields  = array(
+			'page'    => self::SLUG,
+			'orderby' => $request->sort->value,
+			'order'   => $request->order->value,
+		);
+		if ( Has::All !== $request->has ) {
+			$fields[ ViewsRequest::HAS_VAR ] = $request->has->value;
+		}
+		$html = '';
+		foreach ( $fields + $more as $name => $value ) {
+			$html .= sprintf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );
+		}
+
+		return $html;
 	}
 
 	/** The same report as `wp lvc status`, as one paragraph and a notice per warning. */

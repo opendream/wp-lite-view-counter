@@ -29,10 +29,14 @@ final class AdminTest extends WP_UnitTestCase {
 		return $ids;
 	}
 
+	private function list_query_for( array $get ): WP_Query {
+		return LVC\admin()->list_query( ViewsRequest::parse( $get, array( 'post' ) ), array( 'post' ) );
+	}
+
 	/** @return string[] */
 	private function titles( array $get, array $types = array( 'post' ) ): array {
 		$request = ViewsRequest::parse( $get, $types );
-		$query   = new WP_Query( $request->query_args( $types ) );
+		$query   = LVC\admin()->list_query( $request, $types );
 
 		return array_map( static fn ( WP_Post $p ) => $p->post_title, $query->posts );
 	}
@@ -96,8 +100,141 @@ final class AdminTest extends WP_UnitTestCase {
 			array( 'post' )
 		);
 
-		$this->assertSame( array( Sort::Total, Order::Desc, Has::All, null, 0, 4, '', 1 ), array( $r->sort, $r->order, $r->has, $r->type, $r->month, $r->cat, $r->search, $r->paged ) );
+		$this->assertSame( array( Sort::Total, Order::Desc, Has::All, null, 0, 0, '', 1 ), array( $r->sort, $r->order, $r->has, $r->type, $r->month, $r->cat, $r->search, $r->paged ) );
 		$this->assertSame( Order::Asc, ViewsRequest::parse( array( 'orderby' => 'title' ), array( 'post' ) )->order, 'title defaults to asc' );
+	}
+
+	public function test_parse_accepts_only_plain_digits_and_a_real_month(): void {
+		$parse = static fn ( array $get ): ViewsRequest => ViewsRequest::parse( $get, array( 'post' ) );
+
+		$this->assertSame( 0, $parse( array( 'cat' => '-4abc' ) )->cat );
+		$this->assertSame( 0, $parse( array( 'cat' => '4 ' ) )->cat );
+		$this->assertSame( 1, $parse( array( 'paged' => '-3' ) )->paged );
+		$this->assertSame( 1, $parse( array( 'paged' => '0' ) )->paged );
+		$this->assertSame( 1, $parse( array( 'paged' => '2x' ) )->paged );
+		$this->assertSame( 0, $parse( array( 'm' => '202613' ) )->month );
+		$this->assertSame( 0, $parse( array( 'm' => '202600' ) )->month );
+		$this->assertSame( 202612, $parse( array( 'm' => '202612' ) )->month );
+		$this->assertSame( 7, $parse( array( 'cat' => '7', 'paged' => '4' ) )->cat );
+	}
+
+	/** @return int[] */
+	private function many_posts( int $n, array $extra = array() ): array {
+		$ids = array();
+		for ( $i = 1; $i <= $n; $i++ ) {
+			$ids[] = self::factory()->post->create( array_merge( array( 'post_title' => 'Same title', 'post_date' => '2026-05-10 00:00:00' ), $extra ) );
+		}
+		return $ids;
+	}
+
+	public function test_paging_never_repeats_or_skips_posts_on_ties(): void {
+		$ids = $this->many_posts( 45 );
+		foreach ( array_slice( $ids, 0, 20 ) as $id ) {
+			$this->seed( $id, 0, 7 );
+		}
+
+		foreach ( array( array(), array( 'orderby' => 'title' ), array( 'orderby' => 'date' ), array( 'orderby' => 'total', 'order' => 'asc' ) ) as $get ) {
+			$seen = array();
+			foreach ( array( 1, 2, 3 ) as $paged ) {
+				$request = ViewsRequest::parse( $get + array( 'paged' => (string) $paged ), array( 'post' ) );
+				$query   = LVC\admin()->list_query( $request, array( 'post' ) );
+				$this->assertMatchesRegularExpression( '/ID (ASC|DESC)\s+LIMIT/', $query->request, wp_json_encode( $get ) );
+				array_push( $seen, ...wp_list_pluck( $query->posts, 'ID' ) );
+			}
+			$this->assertCount( 45, array_unique( $seen ), wp_json_encode( $get ) . ' pages cover every post once' );
+		}
+	}
+
+	public function test_post_views_clause_ends_with_id_desc(): void {
+		$this->many_posts( 2 );
+		$query = new WP_Query( array( 'orderby' => 'post_views', 'order' => 'ASC' ) );
+
+		$this->assertStringContainsString( 'COALESCE(lvc_views.total, 0) ASC, ' . $GLOBALS['wpdb']->posts . '.post_date DESC, ' . $GLOBALS['wpdb']->posts . '.ID DESC', $query->request );
+	}
+
+	public function test_search_and_filter_submit_do_not_carry_the_page_number(): void {
+		$this->many_posts( 25 );
+		$html = $this->render_page( array( 'paged' => '2' ) );
+
+		preg_match( '#<form method="get">(.*?)</form>#s', $html, $form );
+		$this->assertNotEmpty( $form, 'list form found' );
+		preg_match_all( '#<input[^>]*name=[\'"]paged[\'"][^>]*>#s', $form[1], $paged_inputs );
+		foreach ( $paged_inputs[0] as $input ) {
+			$this->assertStringContainsString( "form='lvc-page-form'", $input, 'a paged field in the list form submits with the page form only' );
+		}
+		$this->assertMatchesRegularExpression( '#<input[^>]*name=[\'"]paged[\'"][^>]*form=[\'"]lvc-page-form[\'"]|<input[^>]*form=[\'"]lvc-page-form[\'"][^>]*name=[\'"]paged[\'"]#s', $html, 'page jump input belongs to its own form' );
+		$this->assertMatchesRegularExpression( '#<form[^>]*id="lvc-page-form"[^>]*>.*name="orderby".*</form>#s', $html );
+	}
+
+	public function test_category_filter_includes_children_without_writing_the_category_children_option(): void {
+		global $wpdb;
+		$parent = self::factory()->category->create( array( 'name' => 'Lvc parent' ) );
+		$child  = self::factory()->category->create( array( 'name' => 'Lvc child', 'parent' => $parent ) );
+		$other  = self::factory()->category->create( array( 'name' => 'Lvc other' ) );
+		$in_parent = self::factory()->post->create( array( 'post_title' => 'In parent', 'post_category' => array( $parent ) ) );
+		$in_child  = self::factory()->post->create( array( 'post_title' => 'In child', 'post_category' => array( $child ) ) );
+		self::factory()->post->create( array( 'post_title' => 'In other', 'post_category' => array( $other ) ) );
+
+		if ( ! defined( 'SAVEQUERIES' ) ) {
+			define( 'SAVEQUERIES', true );
+		}
+		$write = '/^\s*(INSERT|UPDATE|DELETE|REPLACE)\b/i';
+		delete_option( 'category_children' );
+		wp_cache_flush();
+		$this->sign_in( 'editor' );
+		$wpdb->queries = array();
+		$html          = $this->render_signed_in( array( 'cat' => (string) $parent ) );
+		$writes        = array_filter( array_column( $wpdb->queries, 0 ), static fn ( string $sql ): bool => 1 === preg_match( $write, $sql ) );
+
+		$this->assertStringContainsString( 'In parent', $html );
+		$this->assertStringContainsString( 'In child', $html, 'child category posts match' );
+		$this->assertStringNotContainsString( 'In other', $html );
+		$this->assertSame( array(), array_values( $writes ) );
+		$this->assertFalse( get_option( 'category_children', false ), 'option still absent' );
+		$this->assertEqualsCanonicalizing( array( $in_parent, $in_child ), wp_list_pluck( $this->list_query_for( array( 'cat' => (string) $parent ) )->posts, 'ID' ) );
+	}
+
+	public function test_page_reads_the_counts_table_once(): void {
+		global $wpdb;
+		$this->fixture();
+
+		if ( ! defined( 'SAVEQUERIES' ) ) {
+			define( 'SAVEQUERIES', true );
+		}
+		$this->sign_in( 'editor' );
+		$wpdb->queries = array();
+		$this->render_signed_in( array() );
+		$reads = array_filter( array_column( $wpdb->queries, 0 ), fn ( string $sql ): bool => 1 === preg_match( '/^\s*SELECT\b.*FROM `' . preg_quote( $this->table(), '/' ) . '` WHERE post_id IN/is', $sql ) );
+
+		$this->assertCount( 1, $reads );
+	}
+
+	public function test_has_filter_leaves_unrelated_queries_alone(): void {
+		$this->fixture();
+
+		$plain = new WP_Query( array( 'post_type' => 'post', 'fields' => 'ids' ) );
+		$none  = new WP_Query( array( 'post_type' => 'post', 'fields' => 'ids', 'lvc_has' => 'none' ) );
+		$junk  = new WP_Query( array( 'post_type' => 'post', 'fields' => 'ids', 'lvc_has' => array( 'none' ) ) );
+
+		$this->assertSame( $plain->posts, $none->posts );
+		$this->assertSame( $plain->posts, $junk->posts );
+		$this->assertStringNotContainsString( $this->table(), $none->request );
+	}
+
+	public function test_search_finds_a_title_with_a_backslash(): void {
+		self::factory()->post->create( array( 'post_title' => wp_slash( 'AC\\DC live' ) ) );
+		self::factory()->post->create( array( 'post_title' => 'ACDC live' ) );
+
+		$this->assertSame( array( 'AC\\DC live' ), $this->titles( array( 's' => 'AC\\\\DC' ) ) );
+		$this->assertStringContainsString( 'value="AC\\DC"', $this->render_page( array( 's' => 'AC\\\\DC' ) ) );
+	}
+
+	public function test_each_row_has_one_toggle_button(): void {
+		$this->fixture();
+		$html = $this->render_page();
+
+		$this->assertSame( 5, substr_count( $html, 'class="toggle-row"' ) );
+		$this->assertSame( 5, substr_count( $html, 'class="row-actions"' ) );
 	}
 
 	public function test_sort_orders_rows_including_posts_without_a_row(): void {
