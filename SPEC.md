@@ -96,7 +96,7 @@ WordPress plugin. Counts views of single posts and ranks posts by them, safe on 
 | T16 | x | README: config constants, system cron, Redis policy and db 0 hosts, double-count limit, theme migration, widget time frames, `get_posts()` ordering limit, rollout lessons | C10,C12,C13,C15,C16,C19 |
 | T17 | x | object-cache db guard: `LVC_REDIS_DB` clash with the object-cache db on the same server → `direct` with reason; test clash, other db, other host | V9,V21,C6 |
 | T18 | x | generic table import: `wp lvc import table <table> --id-column --value-column` into `initial_value`; identifier check, skip rules, idempotent; README "migrating from another counter" | V4,V5,V16,V23,I.cli |
-| T19 | . | admin stats page: Dashboard › Post views list (filters, sort, status line); tests: capability, allowlist fallback, each sort, each filter, zero writes; browser screenshot vs design; README line on the page | V3,V13,V24,I.admin,C3 |
+| T19 | x | admin stats page: Dashboard › Post views list (filters, sort, status line); tests: capability, allowlist fallback, each sort, each filter, zero writes; browser screenshot vs design; README line on the page | V3,V13,V24,I.admin,C3 |
 
 ## §B
 
