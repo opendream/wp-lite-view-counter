@@ -6,7 +6,7 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * The list on Dashboard > Post views. Loaded only by AdminPage::render(), after core's
+ * The list on Dashboard > View counts. Loaded only by AdminPage::render(), after core's
  * WP_List_Table is available.
  */
 final class ViewsTable extends \WP_List_Table {
