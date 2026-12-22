@@ -68,7 +68,7 @@ final class ClickEndpointTest extends WP_UnitTestCase {
 	}
 
 	public function test_file_click_is_accepted_and_stored_with_its_source_post(): void {
-		$id = self::factory()->post->create();
+		$id = $this->post_with( '<a href="' . esc_url( $this->pdf() ) . '">a</a>' );
 
 		$response = $this->click( $this->pdf() . '?download=1#x', $id );
 
@@ -110,6 +110,35 @@ final class ClickEndpointTest extends WP_UnitTestCase {
 			$this->assertSame( 204, $this->click( $this->pdf(), $p )->get_status(), (string) $p );
 		}
 		$this->assertSame( array( array( '1', $this->pdf(), 0, 4 ) ), $this->rows() );
+	}
+
+	/** B5: a file click keeps its post only when that post links the file; any other source counts under post 0 (V34). */
+	public function test_B5_file_click_is_credited_only_to_a_post_that_links_the_file(): void {
+		$absolute = $this->post_with( '<a href="HTTP://EXAMPLE.ORG/wp-content/uploads/2026/12/%61.pdf?dl=1#top">a</a>' );
+		$relative = $this->post_with( '<p><a href="/wp-content/uploads/2026/12/a.pdf">a</a></p>' );
+		$others   = self::factory()->post->create_many( 40, array( 'post_content' => '<a href="' . esc_url( $this->pdf( 'run.exe' ) ) . '">no link to the file here</a>' ) );
+
+		foreach ( array_merge( array( $absolute, $relative ), $others ) as $p ) {
+			$this->assertSame( 204, $this->click( $this->pdf(), $p )->get_status(), (string) $p );
+		}
+
+		$this->assertEqualsCanonicalizing(
+			array( array( '1', $this->pdf(), 0, 40 ), array( '1', $this->pdf(), $absolute, 1 ), array( '1', $this->pdf(), $relative, 1 ) ),
+			$this->rows()
+		);
+	}
+
+	/** B6: a password-protected post accepts no link, so the answer reveals nothing of its content (V34). */
+	public function test_B6_password_post_accepts_no_link_and_credits_no_file(): void {
+		$id = $this->post_with(
+			'<a href="https://hidden-partner.example/deal">x</a> <a href="' . esc_url( $this->pdf() ) . '">a</a>',
+			array( 'post_password' => 'secret' )
+		);
+
+		$this->assertSame( 404, $this->click( 'https://hidden-partner.example/deal', $id )->get_status(), 'link in content' );
+		$this->assertSame( 404, $this->click( 'https://hidden-partner.example/other', $id )->get_status(), 'link not in content' );
+		$this->assertSame( 204, $this->click( $this->pdf(), $id )->get_status(), 'a file click still counts' );
+		$this->assertSame( array( array( '1', $this->pdf(), 0, 1 ) ), $this->rows() );
 	}
 
 	/** @dataProvider bad_p */
