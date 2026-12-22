@@ -43,7 +43,7 @@ final class ImportTest extends WP_UnitTestCase {
 
 	private function drop_tables(): void {
 		global $wpdb;
-		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`, `' . self::PROBE . '_days`, `' . self::PROBE . '_months`' );
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::SRC . '`' );
 		$wpdb->query( "DROP TABLE IF EXISTS `{$this->pvc}`" );
 	}
@@ -208,6 +208,50 @@ final class ImportTest extends WP_UnitTestCase {
 		$this->pvc_row( $post, 99 );
 		$this->assertTrue( $this->seeding_schema()->ensure() );
 		$this->assertSame( '42', $this->rows( self::PROBE )[ $post ]['initial_value'] );
+	}
+
+	/** V28: marker `1` + a PVC table holding other numbers → upgrade keeps `initial_value`, adds the history tables. */
+	public function test_upgrade_from_marker_1_does_not_reseed_initial_value(): void {
+		global $wpdb;
+		$this->create_pvc();
+		$post = self::factory()->post->create();
+		$this->pvc_row( $post, 42 );
+		$schema = $this->seeding_schema();
+		$this->assertTrue( $schema->ensure() );
+		$this->assertSame( '42', $this->rows( self::PROBE )[ $post ]['initial_value'] );
+
+		// A v1 site: marker 1, no history tables, `initial_value` edited since, PVC table still there with other numbers.
+		$wpdb->query( 'DROP TABLE `' . $schema->days_table() . '`, `' . $schema->months_table() . '`' );
+		$wpdb->query( 'UPDATE `' . self::PROBE . "` SET initial_value = 77 WHERE post_id = {$post}" );
+		$this->pvc_row( $post, 500 );
+		update_option( Schema::OPTION, '1' );
+
+		$this->assertTrue( $this->seeding_schema()->ensure() );
+
+		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
+		$this->assertSame( '77', $this->rows( self::PROBE )[ $post ]['initial_value'] );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->days_table() . '`' ), 'days table exists, empty' );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->months_table() . '`' ), 'months table exists, empty' );
+	}
+
+	/** V31: seed and imports write `initial_value` only, never history. */
+	public function test_imports_and_seed_touch_no_history(): void {
+		global $wpdb;
+		$this->create_pvc();
+		$this->create_src();
+		$post = self::factory()->post->create();
+		$this->pvc_row( $post, 42 );
+		$this->src_row( $post, 12 );
+
+		$schema = $this->seeding_schema();
+		$this->assertTrue( $schema->ensure(), 'seed' );
+		$importer = new Importer( $wpdb, $schema, $this->pvc );
+		$this->assertSame( 1, $importer->pvc() );
+		$this->assertSame( 1, $importer->table( self::SRC, 'post_id', 'total' ) );
+
+		$this->assertSame( '12', $this->rows( self::PROBE )[ $post ]['initial_value'] );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->days_table() . '`' ) );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->months_table() . '`' ) );
 	}
 
 	/** @dataProvider modes */
