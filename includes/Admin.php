@@ -7,16 +7,17 @@ defined( 'ABSPATH' ) || exit;
 
 /** Sort choices of the View counts page (I.admin). */
 enum Sort: string {
-	case Total = 'total';
-	case Title = 'title';
-	case Date  = 'date';
+	case Total  = 'total';
+	case Title  = 'title';
+	case Date   = 'date';
+	case Period = 'period';
 
-	/** The WP_Query `orderby` value (V13 for Total). */
+	/** The WP_Query `orderby` value (V13 for Total). Period gets its ORDER BY from AdminPage::list_query, so `date` is only a placeholder. */
 	public function orderby(): string {
 		return match ( $this ) {
 			self::Total => Ordering::ORDERBY,
 			self::Title => 'title',
-			self::Date  => 'date',
+			self::Date, self::Period => 'date',
 		};
 	}
 
@@ -43,9 +44,12 @@ enum Has: string {
  */
 final class ViewsRequest {
 
-	public const PER_PAGE   = 20;
-	public const HAS_VAR    = 'lvc_has';
-	public const TYPE_PARAM = 'lvc_type';
+	public const PER_PAGE     = 20;
+	public const HAS_VAR      = 'lvc_has';
+	public const TYPE_PARAM   = 'lvc_type';
+	public const PERIOD_PARAM = 'lvc_period';
+	public const FROM_PARAM   = 'lvc_from';
+	public const TO_PARAM     = 'lvc_to';
 
 	public function __construct(
 		public readonly Sort $sort,
@@ -55,17 +59,21 @@ final class ViewsRequest {
 		public readonly int $month,
 		public readonly int $cat,
 		public readonly string $search,
-		public readonly int $paged
+		public readonly int $paged,
+		public readonly Period $period
 	) {}
 
 	/**
 	 * @param array<mixed>  $get
 	 * @param string[]      $counted_types
+	 * @param Day           $today         Today in the site timezone; a parameter so tests can fix it.
 	 */
-	public static function parse( array $get, array $counted_types ): self {
+	public static function parse( array $get, array $counted_types, Day $today ): self {
 		$text = static fn ( string $key ): ?string => isset( $get[ $key ] ) && is_string( $get[ $key ] ) ? $get[ $key ] : null;
 
-		$sort  = Sort::tryFrom( (string) $text( 'orderby' ) ) ?? Sort::Total;
+		$period = Period::parse( Unit::tryFrom( (string) $text( self::PERIOD_PARAM ) ) ?? Unit::All, $text( self::FROM_PARAM ), $text( self::TO_PARAM ), $today );
+		$sort   = Sort::tryFrom( (string) $text( 'orderby' ) ) ?? ( Unit::All === $period->unit ? Sort::Total : Sort::Period );
+		$sort   = Sort::Period === $sort && Unit::All === $period->unit ? Sort::Total : $sort;
 		$order = Order::tryFrom( (string) $text( 'order' ) ) ?? $sort->default_order();
 		$has   = Has::tryFrom( (string) $text( self::HAS_VAR ) ) ?? Has::All;
 		$type  = $text( self::TYPE_PARAM );
@@ -78,7 +86,39 @@ final class ViewsRequest {
 		$paged = $text( 'paged' );
 		$paged = null !== $paged && 1 === preg_match( '/^\d+$/', $paged ) ? max( 1, (int) $paged ) : 1;
 
-		return new self( $sort, $order, $has, $type, $month, $cat, $s, $paged );
+		return new self( $sort, $order, $has, $type, $month, $cat, $s, $paged, $period );
+	}
+
+	/**
+	 * The request's non-default params as URL arguments (the list and hidden fields keep them across links), with overrides.
+	 * A null override drops the param.
+	 *
+	 * @param array<string, ?string> $override
+	 * @return array<string, string>
+	 */
+	public function url_args( array $override = array() ): array {
+		$args = array();
+		if ( Unit::All !== $this->period->unit ) {
+			$args[ self::PERIOD_PARAM ] = $this->period->unit->value;
+			$args[ self::FROM_PARAM ]   = (string) $this->period->from_param();
+			$args[ self::TO_PARAM ]     = (string) $this->period->to_param();
+		}
+		if ( Has::All !== $this->has ) {
+			$args[ self::HAS_VAR ] = $this->has->value;
+		}
+		if ( null !== $this->type ) {
+			$args[ self::TYPE_PARAM ] = $this->type;
+		}
+		if ( $this->month > 0 ) {
+			$args['m'] = (string) $this->month;
+		}
+		if ( $this->cat > 0 ) {
+			$args['cat'] = (string) $this->cat;
+		}
+		if ( '' !== $this->search ) {
+			$args['s'] = $this->search;
+		}
+		return array_filter( $override + $args, static fn ( ?string $v ): bool => null !== $v );
 	}
 
 	/**
@@ -130,10 +170,13 @@ final class AdminPage {
 
 	private Config $config;
 
+	private PeriodViews $period_views;
+
 	public function __construct( \wpdb $db, Schema $schema, Config $config ) {
-		$this->db     = $db;
-		$this->schema = $schema;
-		$this->config = $config;
+		$this->db           = $db;
+		$this->schema       = $schema;
+		$this->config       = $config;
+		$this->period_views = new PeriodViews( $schema );
 	}
 
 	/** `admin_menu` action. False when the user lacks the capability. */
@@ -159,17 +202,47 @@ final class AdminPage {
 			$args['category__in'] = $this->category_family( $request->cat );
 		}
 
-		$clause = $this->has_clause( $request->has );
-		$query  = new \WP_Query();
-		$filter = static fn ( $where, \WP_Query $q ) => $q === $query && is_string( $where ) ? $where . $clause : $where;
+		$in_period = Unit::All !== $request->period->unit;
+		$clause    = $in_period ? '' : $this->has_clause( $request->has );
+		$query     = new \WP_Query();
+		$filter    = static fn ( $where, \WP_Query $q ) => $q === $query && is_string( $where ) ? $where . $clause : $where;
+		$periods   = fn ( $clauses, \WP_Query $q ) => $q === $query && is_array( $clauses ) ? $this->period_clauses( $clauses, $request ) : $clauses;
 		add_filter( 'posts_where', $filter, 10, 2 );
+		if ( $in_period ) {
+			add_filter( 'posts_clauses', $periods, 20, 2 );
+		}
 		try {
 			$query->query( $args );
 		} finally {
 			remove_filter( 'posts_where', $filter, 10 );
+			remove_filter( 'posts_clauses', $periods, 20 );
 		}
 
 		return $query;
+	}
+
+	/**
+	 * Period mode (V29): the period's grouped views joined once, selected as `lvc_period_views` so the
+	 * column reads the row, filtered by `lvc_has` and (for Sort::Period) ordered with the V13 tie-break.
+	 *
+	 * @param array<string, string> $clauses
+	 * @return array<string, string>
+	 */
+	private function period_clauses( array $clauses, ViewsRequest $request ): array {
+		$posts = $this->db->posts;
+
+		$clauses['join']   = ( $clauses['join'] ?? '' ) . " LEFT JOIN ({$this->period_views->sql( $request->period )}) lvc_p ON lvc_p.post_id = {$posts}.ID";
+		$clauses['fields'] = ( $clauses['fields'] ?? '' ) . ', lvc_p.v AS lvc_period_views';
+		if ( Has::With === $request->has ) {
+			$clauses['where'] = ( $clauses['where'] ?? '' ) . ' AND COALESCE(lvc_p.v, 0) > 0';
+		} elseif ( Has::None === $request->has ) {
+			$clauses['where'] = ( $clauses['where'] ?? '' ) . ' AND lvc_p.post_id IS NULL';
+		}
+		if ( Sort::Period === $request->sort ) {
+			$clauses['orderby'] = sprintf( 'COALESCE(lvc_p.v, 0) %s, %s.post_date DESC, %s.ID DESC', strtoupper( $request->order->value ), $posts, $posts );
+		}
+
+		return $clauses;
 	}
 
 	/** The category and its descendants, read-only. @return int[] */
@@ -207,15 +280,19 @@ final class AdminPage {
 	}
 
 	/**
-	 * Published posts of the counted types, and how many of them have views. Ignores the other filters.
+	 * Published posts of the counted types, and how many of them have views (in the period, when one is set).
+	 * Ignores the other filters.
 	 *
 	 * @param string[] $types
 	 * @return array{all: int, with: int, none: int}
 	 */
-	public function counts( array $types ): array {
+	public function counts( array $types, Period $period ): array {
 		$marks = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+		[ $source, $column ] = Unit::All === $period->unit
+			? array( "`{$this->schema->table()}`", 't.total' )
+			: array( '(' . $this->period_views->sql( $period ) . ')', 't.v' );
 		$sql   = $this->db->prepare(
-			"SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE(t.total, 0) > 0), 0) AS w FROM {$this->db->posts} p LEFT JOIN `{$this->schema->table()}` t ON t.post_id = p.ID WHERE p.post_status = 'publish' AND p.post_type IN ({$marks})",
+			"SELECT COUNT(*) AS n, COALESCE(SUM(COALESCE({$column}, 0) > 0), 0) AS w FROM {$this->db->posts} p LEFT JOIN {$source} t ON t.post_id = p.ID WHERE p.post_status = 'publish' AND p.post_type IN ({$marks})",
 			...$types
 		);
 		$row   = $this->db->get_row( (string) $sql, ARRAY_A );
@@ -240,13 +317,16 @@ final class AdminPage {
 			return;
 		}
 
-		$request = ViewsRequest::parse( $_GET, $types );
-		$table   = new ViewsTable( $request, $types, $this, $this->db );
+		$today   = Day::today();
+		$report  = cli()->report();
+		$request = ViewsRequest::parse( $_GET, $types, $today );
+		$table   = new ViewsTable( $request, $types, $this, $this->db, $today, null === $report['history_start'] ? null : Day::from_sql( $report['history_start'] ) );
 		$table->prepare_items();
 
-		echo '<style>.column-type{width:9em}.column-date{width:10em}.column-imported,.column-counted,.column-total{width:8em}.wp-list-table .column-imported,.wp-list-table .column-counted,.wp-list-table .column-total{text-align:right}.wp-list-table th.column-total a{display:flex;justify-content:flex-end}.lvc-status{margin:1em 0}</style>';
+		echo '<style>.column-type{width:9em}.column-date{width:10em}.column-imported,.column-counted,.column-total{width:8em}.wp-list-table .column-imported,.wp-list-table .column-counted,.wp-list-table .column-total{text-align:right}.wp-list-table th.column-total a{display:flex;justify-content:flex-end}.lvc-status{margin:1em 0}.column-period{width:11em;text-align:right}.wp-list-table th.column-period a{display:flex;justify-content:flex-end}.lvc-period{margin:1em 0}.lvc-period-bar,.lvc-units,.lvc-range,.lvc-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.lvc-period-bar{gap:8px}.lvc-units{gap:0}.lvc-units .button{border-radius:0;margin-left:-1px}.lvc-units .button:first-child{border-radius:3px 0 0 3px;margin-left:0}.lvc-units .button:last-child{border-radius:0 3px 3px 0}.lvc-steps{gap:4px}.lvc-note{color:#50575e;margin:6px 0}.lvc-period .disabled{pointer-events:none;color:#a7aaad;border-color:#dcdcde}</style>';
 		echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'View counts', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
-		$this->status_line();
+		$this->status_line( $report );
+		$table->period_bar();
 		$table->views();
 		echo '<form method="get">' . $this->hidden_fields( $request, array() );
 		$table->search_box_html();
@@ -269,7 +349,8 @@ final class AdminPage {
 		if ( Has::All !== $request->has ) {
 			$fields[ ViewsRequest::HAS_VAR ] = $request->has->value;
 		}
-		$html = '';
+		$fields += array_intersect_key( $request->url_args(), array_flip( array( ViewsRequest::PERIOD_PARAM, ViewsRequest::FROM_PARAM, ViewsRequest::TO_PARAM ) ) );
+		$html    = '';
 		foreach ( $fields + $more as $name => $value ) {
 			$html .= sprintf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );
 		}
@@ -277,9 +358,12 @@ final class AdminPage {
 		return $html;
 	}
 
-	/** The same report as `wp lvc status`, as one paragraph and a notice per warning. */
-	private function status_line(): void {
-		$r = cli()->report();
+	/**
+	 * The same report as `wp lvc status`, as one paragraph and a notice per warning.
+	 *
+	 * @param array<string, mixed> $r `cli()->report()`
+	 */
+	private function status_line( array $r ): void {
 		if ( 'direct' === $r['backend'] ) {
 			$line = null === $r['direct_reason']
 				? __( 'Backend: direct', 'wp-lite-view-counter' )

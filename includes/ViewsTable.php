@@ -22,13 +22,26 @@ final class ViewsTable extends \WP_List_Table {
 
 	private \wpdb $db;
 
-	/** @param string[] $types Counted post types. */
-	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db ) {
+	private Day $today;
+
+	private ?Day $history_start;
+
+	/**
+	 * @param string[] $types         Counted post types.
+	 * @param Day|null $history_start First day with a per-day count (`MIN(day)`), null when there is none yet.
+	 */
+	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db, Day $today, ?Day $history_start ) {
 		parent::__construct( array( 'singular' => 'lvc-post', 'plural' => 'lvc-posts', 'ajax' => false ) );
 		$this->request = $request;
 		$this->types   = $types;
 		$this->page    = $page;
 		$this->db      = $db;
+		$this->today   = $today;
+		$this->history_start = $history_start;
+	}
+
+	private function in_period(): bool {
+		return Unit::All !== $this->request->period->unit;
 	}
 
 	public function prepare_items(): void {
@@ -45,42 +58,187 @@ final class ViewsTable extends \WP_List_Table {
 
 	/** @return array<string, string> */
 	public function get_columns(): array {
-		return array(
-			'title'    => __( 'Title', 'wp-lite-view-counter' ),
-			'type'     => __( 'Type', 'wp-lite-view-counter' ),
-			'date'     => __( 'Published', 'wp-lite-view-counter' ),
+		$head = array(
+			'title' => __( 'Title', 'wp-lite-view-counter' ),
+			'type'  => __( 'Type', 'wp-lite-view-counter' ),
+			'date'  => __( 'Published', 'wp-lite-view-counter' ),
+		);
+		$tail = array( 'total' => __( 'Total', 'wp-lite-view-counter' ) );
+		if ( $this->in_period() ) {
+			/* translators: %s: the period, such as "Sep–Dec 2026" */
+			return $head + array( 'period' => sprintf( __( 'Views · %s', 'wp-lite-view-counter' ), $this->request->period->label() ) ) + $tail;
+		}
+		return $head + array(
 			'imported' => __( 'Imported', 'wp-lite-view-counter' ),
 			'counted'  => __( 'Counted', 'wp-lite-view-counter' ),
-			'total'    => __( 'Total', 'wp-lite-view-counter' ),
-		);
+		) + $tail;
 	}
 
 	/** @return array<string, array<int, mixed>> */
 	protected function get_sortable_columns(): array {
-		return array(
+		$columns = array(
 			'title' => array( 'title', false ),
 			'date'  => array( 'date', true ),
-			'total' => array( 'total', true, '', '', 'desc' ),
 		);
+		if ( $this->in_period() ) {
+			$columns['period'] = array( 'period', true, '', '', 'desc' );
+		}
+		$columns['total'] = array( 'total', true, '', '', 'desc' );
+
+		return $columns;
 	}
 
 	/** @return array<string, string> */
 	protected function get_views(): array {
-		$counts  = $this->page->counts( $this->types );
-		$labels  = array(
-			Has::All->value  => __( 'All', 'wp-lite-view-counter' ),
-			Has::With->value => __( 'With views', 'wp-lite-view-counter' ),
-			Has::None->value => __( 'No views yet', 'wp-lite-view-counter' ),
-		);
+		$counts  = $this->page->counts( $this->types, $this->request->period );
+		$range   = $this->request->period->label();
+		$labels  = $this->in_period()
+			? array(
+				Has::All->value  => __( 'All', 'wp-lite-view-counter' ),
+				/* translators: %s: the period, such as "Sep–Dec 2026" */
+				Has::With->value => sprintf( __( 'With views in %s', 'wp-lite-view-counter' ), $range ),
+				/* translators: %s: the period, such as "Sep–Dec 2026" */
+				Has::None->value => sprintf( __( 'No views in %s', 'wp-lite-view-counter' ), $range ),
+			)
+			: array(
+				Has::All->value  => __( 'All', 'wp-lite-view-counter' ),
+				Has::With->value => __( 'With views', 'wp-lite-view-counter' ),
+				Has::None->value => __( 'No views yet', 'wp-lite-view-counter' ),
+			);
+		$keep    = array_intersect_key( $this->request->url_args(), array_flip( array( ViewsRequest::PERIOD_PARAM, ViewsRequest::FROM_PARAM, ViewsRequest::TO_PARAM ) ) );
 		$views   = array();
 		foreach ( $labels as $key => $label ) {
 			$url          = Has::All->value === $key
-				? add_query_arg( 'page', AdminPage::SLUG, admin_url( 'index.php' ) )
-				: add_query_arg( array( 'page' => AdminPage::SLUG, ViewsRequest::HAS_VAR => $key ), admin_url( 'index.php' ) );
+				? add_query_arg( array( 'page' => AdminPage::SLUG ) + $keep, admin_url( 'index.php' ) )
+				: add_query_arg( array( 'page' => AdminPage::SLUG, ViewsRequest::HAS_VAR => $key ) + $keep, admin_url( 'index.php' ) );
 			$current      = $this->request->has->value === $key ? ' class="current" aria-current="page"' : '';
 			$views[ $key ] = sprintf( '<a href="%s"%s>%s <span class="count">(%s)</span></a>', esc_url( $url ), $current, esc_html( $label ), esc_html( number_format_i18n( $counts[ $key ] ) ) );
 		}
 		return $views;
+	}
+
+	/** URL arguments that keep the filters and a Title or Date sort while the period changes; Total and Period sorts follow the unit's default. @return array<string, string> */
+	private function bar_args(): array {
+		$args = array( 'page' => AdminPage::SLUG );
+		if ( in_array( $this->request->sort, array( Sort::Title, Sort::Date ), true ) ) {
+			$args['orderby'] = $this->request->sort->value;
+			$args['order']   = $this->request->order->value;
+		}
+		return $args + $this->request->url_args(
+			array(
+				ViewsRequest::PERIOD_PARAM => null,
+				ViewsRequest::FROM_PARAM   => null,
+				ViewsRequest::TO_PARAM     => null,
+			)
+		);
+	}
+
+	/** @return array<string, string> */
+	private function period_args( Period $period ): array {
+		return array(
+			ViewsRequest::PERIOD_PARAM => $period->unit->value,
+			ViewsRequest::FROM_PARAM   => (string) $period->from_param(),
+			ViewsRequest::TO_PARAM     => (string) $period->to_param(),
+		);
+	}
+
+	/** The period choice and its notes (I.admin, Period v1.1): unit, range, previous, next, jump. */
+	public function period_bar(): void {
+		$period = $this->request->period;
+		$base   = $this->bar_args();
+		$index  = admin_url( 'index.php' );
+
+		echo '<div class="lvc-period"><div class="lvc-period-bar">';
+		echo '<div class="lvc-units" role="group" aria-label="' . esc_attr__( 'Count views for', 'wp-lite-view-counter' ) . '">';
+		$units = array(
+			Unit::All->value   => __( 'All time', 'wp-lite-view-counter' ),
+			Unit::Day->value   => __( 'Day', 'wp-lite-view-counter' ),
+			Unit::Month->value => __( 'Month', 'wp-lite-view-counter' ),
+			Unit::Year->value  => __( 'Year', 'wp-lite-view-counter' ),
+		);
+		foreach ( $units as $value => $label ) {
+			$args    = Unit::All->value === $value ? $base : $base + array( ViewsRequest::PERIOD_PARAM => $value );
+			$current = $period->unit->value === $value;
+			printf(
+				'<a class="button%s" href="%s"%s>%s</a>',
+				$current ? ' button-primary' : '',
+				esc_url( add_query_arg( $args, $index ) ),
+				$current ? ' aria-current="page"' : '',
+				esc_html( $label )
+			);
+		}
+		echo '</div>';
+
+		if ( $this->in_period() ) {
+			$this->range_form( $period, $base );
+
+			$previous = $period->shift( -1 );
+			$next     = $period->shift( 1 );
+			echo '<span class="lvc-steps">';
+			echo $this->step( $previous, '‹', __( 'Previous', 'wp-lite-view-counter' ), null === $this->history_start || (string) $previous->end?->sql() < $this->history_start->sql(), $base );
+			echo $this->step( $next, '›', __( 'Next', 'wp-lite-view-counter' ), (string) $next->start?->sql() > $this->today->sql(), $base );
+			echo '</span>';
+			$jump = array(
+				Unit::Day->value   => __( 'Today', 'wp-lite-view-counter' ),
+				Unit::Month->value => __( 'This month', 'wp-lite-view-counter' ),
+				Unit::Year->value  => __( 'This year', 'wp-lite-view-counter' ),
+			);
+			printf( '<a class="button" href="%s">%s</a>', esc_url( add_query_arg( $base + $this->period_args( Period::current( $period->unit, $this->today ) ), $index ) ), esc_html( $jump[ $period->unit->value ] ) );
+		}
+		echo '</div>';
+		$this->period_notes();
+		echo '</div>';
+	}
+
+	/** @param array<string, string> $base */
+	private function range_form( Period $period, array $base ): void {
+		$unit = $period->unit;
+		echo '<form method="get" class="lvc-range" aria-label="' . esc_attr__( 'Range', 'wp-lite-view-counter' ) . '">';
+		foreach ( $base + array( ViewsRequest::PERIOD_PARAM => $unit->value ) as $name => $value ) {
+			printf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );
+		}
+		$attrs = match ( $unit ) {
+			Unit::Day   => array( 'date', 'max="' . esc_attr( $this->today->sql() ) . '"' ),
+			Unit::Month => array( 'month', 'max="' . esc_attr( substr( $this->today->sql(), 0, 7 ) ) . '"' ),
+			default     => array( 'number', 'min="1000" max="' . esc_attr( substr( $this->today->sql(), 0, 4 ) ) . '" step="1"' ),
+		};
+		$input = static function ( string $name, string $label, string $value ) use ( $attrs ): void {
+			printf( '<label class="screen-reader-text" for="%1$s">%2$s</label><input id="%1$s" type="%3$s" %6$s name="%4$s" value="%5$s" required>', esc_attr( 'lvc-' . $name ), esc_html( $label ), esc_attr( $attrs[0] ), esc_attr( $name ), esc_attr( $value ), $attrs[1] );
+		};
+		echo '<span aria-hidden="true">' . esc_html__( 'From', 'wp-lite-view-counter' ) . '</span>';
+		$input( ViewsRequest::FROM_PARAM, __( 'From', 'wp-lite-view-counter' ), (string) $period->from_param() );
+		echo '<span aria-hidden="true">' . esc_html__( 'to', 'wp-lite-view-counter' ) . '</span>';
+		$input( ViewsRequest::TO_PARAM, __( 'To', 'wp-lite-view-counter' ), (string) $period->to_param() );
+		echo '<button type="submit" class="button">' . esc_html__( 'Go', 'wp-lite-view-counter' ) . '</button></form>';
+	}
+
+	/** @param array<string, string> $base */
+	private function step( Period $target, string $arrow, string $word, bool $disabled, array $base ): string {
+		$label = $word . ': ' . $target->label();
+		if ( $disabled ) {
+			return sprintf( '<span class="button disabled" aria-disabled="true" aria-label="%1$s" title="%1$s">%2$s</span>', esc_attr( $label ), esc_html( $arrow ) );
+		}
+		return sprintf( '<a class="button" href="%s" aria-label="%3$s" title="%3$s">%2$s</a>', esc_url( add_query_arg( $base + $this->period_args( $target ), admin_url( 'index.php' ) ) ), esc_html( $arrow ), esc_attr( $label ) );
+	}
+
+	private function period_notes(): void {
+		$start = $this->history_start;
+		if ( ! $this->in_period() ) {
+			return;
+		}
+		echo '<p class="lvc-note">' . esc_html(
+			null === $start
+				? __( 'Per-period counts have not started yet. Imported counts have no dates.', 'wp-lite-view-counter' )
+				/* translators: %s: a date such as "1 Jan 2026" */
+				: sprintf( __( 'Per-period counts start on %s. Imported counts have no dates.', 'wp-lite-view-counter' ), Period::day_label( $start ) )
+		) . '</p>';
+		$first = $this->request->period->start;
+		if ( null !== $first && null !== $start && $first->sql() < $start->sql() ) {
+			echo '<div class="notice notice-info inline" role="status"><p>' . esc_html(
+				/* translators: %s: a date such as "1 Jan 2026" */
+				sprintf( __( 'Range starts before history began on %s; earlier views are not dated. Total still includes every view.', 'wp-lite-view-counter' ), Period::day_label( $start ) )
+			) . '</p></div>';
+		}
 	}
 
 	public function search_box_html(): void {
@@ -167,6 +325,11 @@ final class ViewsTable extends \WP_List_Table {
 			$actions['edit'] = sprintf( '<a href="%s">%s</a>', esc_url( $edit ), esc_html__( 'Edit', 'wp-lite-view-counter' ) );
 		}
 		$actions['view'] = sprintf( '<a href="%s">%s</a>', esc_url( (string) get_permalink( $item ) ), esc_html__( 'View', 'wp-lite-view-counter' ) );
+		$history         = array( 'page' => AdminPage::SLUG, 'lvc_post' => (string) $item->ID, 'orderby' => $this->request->sort->value, 'order' => $this->request->order->value ) + $this->request->url_args();
+		if ( $this->request->paged > 1 ) {
+			$history['paged'] = (string) $this->request->paged;
+		}
+		$actions['history'] = sprintf( '<a href="%s">%s</a>', esc_url( add_query_arg( $history, admin_url( 'index.php' ) ) ), esc_html__( 'History', 'wp-lite-view-counter' ) );
 
 		return $this->row_actions( $actions );
 	}
@@ -191,6 +354,11 @@ final class ViewsTable extends \WP_List_Table {
 	/** @param \WP_Post $item */
 	protected function column_counted( $item ): string {
 		return esc_html( number_format_i18n( reader()->breakdown( $item->ID )['views'] ) );
+	}
+
+	/** @param \WP_Post $item */
+	protected function column_period( $item ): string {
+		return esc_html( number_format_i18n( (int) ( $item->lvc_period_views ?? 0 ) ) );
 	}
 
 	/** @param \WP_Post $item */

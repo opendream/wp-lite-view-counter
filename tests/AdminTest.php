@@ -8,6 +8,10 @@ use LVC\ViewsRequest;
 
 final class AdminTest extends WP_UnitTestCase {
 
+	private static function today(): LVC\Day {
+		return LVC\Day::from_sql( '2026-12-21' ) ?? throw new LogicException( 'bad day' );
+	}
+
 	private function table(): string {
 		return LVC\schema()->table();
 	}
@@ -30,12 +34,12 @@ final class AdminTest extends WP_UnitTestCase {
 	}
 
 	private function list_query_for( array $get ): WP_Query {
-		return LVC\admin()->list_query( ViewsRequest::parse( $get, array( 'post' ) ), array( 'post' ) );
+		return LVC\admin()->list_query( ViewsRequest::parse( $get, array( 'post' ), self::today() ), array( 'post' ) );
 	}
 
 	/** @return string[] */
 	private function titles( array $get, array $types = array( 'post' ) ): array {
-		$request = ViewsRequest::parse( $get, $types );
+		$request = ViewsRequest::parse( $get, $types, self::today() );
 		$query   = LVC\admin()->list_query( $request, $types );
 
 		return array_map( static fn ( WP_Post $p ) => $p->post_title, $query->posts );
@@ -88,7 +92,8 @@ final class AdminTest extends WP_UnitTestCase {
 	public function test_parse_keeps_valid_values(): void {
 		$r = ViewsRequest::parse(
 			array( 'orderby' => 'title', 'order' => 'desc', 'lvc_has' => 'with', 'lvc_type' => 'page', 'm' => '202603', 'cat' => '7', 's' => '  hello ', 'paged' => '3' ),
-			array( 'post', 'page' )
+			array( 'post', 'page' ),
+			self::today()
 		);
 
 		$this->assertSame( array( Sort::Title, Order::Desc, Has::With, 'page', 202603, 7, 'hello', 3 ), array( $r->sort, $r->order, $r->has, $r->type, $r->month, $r->cat, $r->search, $r->paged ) );
@@ -97,15 +102,16 @@ final class AdminTest extends WP_UnitTestCase {
 	public function test_parse_falls_back_to_defaults_for_garbage_arrays_and_uncounted_types(): void {
 		$r = ViewsRequest::parse(
 			array( 'orderby' => 'post_title; DROP', 'order' => array( 'x' ), 'lvc_has' => array( 'with' ), 'lvc_type' => 'attachment', 'm' => '2026-03', 'cat' => '-4abc', 's' => array( 'a' ), 'paged' => 'abc' ),
-			array( 'post' )
+			array( 'post' ),
+			self::today()
 		);
 
 		$this->assertSame( array( Sort::Total, Order::Desc, Has::All, null, 0, 0, '', 1 ), array( $r->sort, $r->order, $r->has, $r->type, $r->month, $r->cat, $r->search, $r->paged ) );
-		$this->assertSame( Order::Asc, ViewsRequest::parse( array( 'orderby' => 'title' ), array( 'post' ) )->order, 'title defaults to asc' );
+		$this->assertSame( Order::Asc, ViewsRequest::parse( array( 'orderby' => 'title' ), array( 'post' ), self::today() )->order, 'title defaults to asc' );
 	}
 
 	public function test_parse_accepts_only_plain_digits_and_a_real_month(): void {
-		$parse = static fn ( array $get ): ViewsRequest => ViewsRequest::parse( $get, array( 'post' ) );
+		$parse = static fn ( array $get ): ViewsRequest => ViewsRequest::parse( $get, array( 'post' ), self::today() );
 
 		$this->assertSame( 0, $parse( array( 'cat' => '-4abc' ) )->cat );
 		$this->assertSame( 0, $parse( array( 'cat' => '4 ' ) )->cat );
@@ -136,7 +142,7 @@ final class AdminTest extends WP_UnitTestCase {
 		foreach ( array( array(), array( 'orderby' => 'title' ), array( 'orderby' => 'date' ), array( 'orderby' => 'total', 'order' => 'asc' ) ) as $get ) {
 			$seen = array();
 			foreach ( array( 1, 2, 3 ) as $paged ) {
-				$request = ViewsRequest::parse( $get + array( 'paged' => (string) $paged ), array( 'post' ) );
+				$request = ViewsRequest::parse( $get + array( 'paged' => (string) $paged ), array( 'post' ), self::today() );
 				$query   = LVC\admin()->list_query( $request, array( 'post' ) );
 				$this->assertMatchesRegularExpression( '/ID (ASC|DESC)\s+LIMIT/', $query->request, wp_json_encode( $get ) );
 				array_push( $seen, ...wp_list_pluck( $query->posts, 'ID' ) );
@@ -317,7 +323,7 @@ final class AdminTest extends WP_UnitTestCase {
 		$this->seed( $ids['Echo'], 0, 0 );
 		self::factory()->post->create( array( 'post_status' => 'draft' ) );
 
-		$this->assertSame( array( 'all' => 5, 'with' => 3, 'none' => 2 ), LVC\admin()->counts( array( 'post' ) ) );
+		$this->assertSame( array( 'all' => 5, 'with' => 3, 'none' => 2 ), LVC\admin()->counts( array( 'post' ), LVC\Period::all() ) );
 
 		$html = $this->render_page( array( 'lvc_has' => 'none' ) );
 		$this->assertMatchesRegularExpression( '#All <span class="count">\(5\)</span>#', $html );
