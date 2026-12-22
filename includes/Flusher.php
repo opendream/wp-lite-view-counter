@@ -10,10 +10,6 @@ defined( 'ABSPATH' ) || exit;
  *
  * One run at a time under `lvc:flush_lock` (V10). A leftover `lvc:flushing` from a run that
  * stopped early is drained first, then `lvc:pending` is moved aside with RENAMENX and drained (V11).
- * Each batch of at most 500 fields is one transaction over counts, `_days` and `_months` (V26)
- * and leaves Redis only after it commits; a failed batch rolls back, stops the run and leaves the
- * rest for the next one (V12). A crash between a commit and its HDEL counts that batch twice in
- * all three tables alike (C10).
  */
 final class Flusher {
 
@@ -97,8 +93,6 @@ final class Flusher {
 	}
 
 	/**
-	 * Writes `lvc:flushing` to MySQL batch by batch, removing each batch after it commits.
-	 *
 	 * @param array<int, int> $written Totals added so far, keyed by post id; updated in place.
 	 * @return bool True when `lvc:flushing` is fully drained.
 	 */

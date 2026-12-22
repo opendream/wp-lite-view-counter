@@ -5,7 +5,6 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** The tabs of the per-post history (I.history). */
 enum HistoryView: string {
 	case Daily   = 'daily';
 	case Monthly = 'monthly';
@@ -19,7 +18,6 @@ enum HistoryView: string {
 		};
 	}
 
-	/** The tab that opens for a list period; All time → Daily, whose range is then the default. */
 	public static function for_unit( Unit $unit ): self {
 		return match ( $unit ) {
 			Unit::Month => self::Monthly,
@@ -29,18 +27,12 @@ enum HistoryView: string {
 	}
 }
 
-/**
- * A validated History request (I.history, V24), parsed once. `parse` returns null when the request is not
- * for a published post of a counted type, so the caller shows the list and reads no history.
- */
 final class HistoryRequest {
 
 	public const POST_PARAM = 'lvc_post';
 	public const VIEW_PARAM = 'lvc_view';
 	public const BACK_PARAM = 'lvc_back';
-	/** Most days the Daily tab lists (I.history). */
 	public const MAX_DAYS = 366;
-	/** Longest `lvc_back` read; a real list state is far shorter. */
 	private const MAX_BACK = 1000;
 
 	private function __construct(
@@ -54,7 +46,7 @@ final class HistoryRequest {
 	/**
 	 * @param array<mixed>      $get
 	 * @param string[]          $counted_types
-	 * @param \Closure():?Day   $history_start Called only when a default range needs it, after the post checks.
+	 * @param \Closure():?Day   $history_start
 	 */
 	public static function parse( array $get, array $counted_types, Day $today, \Closure $history_start ): ?self {
 		$text = static fn ( string $key ): ?string => isset( $get[ $key ] ) && is_string( $get[ $key ] ) ? $get[ $key ] : null;
@@ -87,7 +79,6 @@ final class HistoryRequest {
 		return new self( $post, $view, $period, $capped, ViewsRequest::parse( $list, $counted_types, $today ) );
 	}
 
-	/** Daily: this calendar month (rows stop at today). Monthly: this year. Yearly: the history start year through this year. */
 	public static function default_period( HistoryView $view, Day $today, \Closure $history_start ): Period {
 		$year = substr( $today->sql(), 0, 4 );
 
@@ -98,16 +89,11 @@ final class HistoryRequest {
 		};
 	}
 
-	/** The list's state as one query string, re-serialised from the parsed request (never the raw input). */
 	public function back_query(): string {
 		return http_build_query( $this->back->back_args() );
 	}
 }
 
-/**
- * Reads the history of one post (I.history). The only code that does, apart from PeriodViews for the list.
- * V30: `rows` is one SELECT on the primary key, `start` is the only `MIN(day)` query.
- */
 final class History {
 
 	private \wpdb $db;
@@ -124,9 +110,6 @@ final class History {
 	}
 
 	/**
-	 * Views per bucket in the period: `YYYY-MM-DD` (Day), `YYYY-MM-01` (Month) or `YYYY` (Year) => views.
-	 * A bucket without a row is absent (read it as 0).
-	 *
 	 * @return array<string, int>
 	 */
 	public function rows( int $post_id, Period $period ): array {
@@ -144,14 +127,13 @@ final class History {
 		};
 
 		$out = array();
-		foreach ( (array) $this->db->get_results( $this->db->prepare( $select, $post_id, $from, $to ), ARRAY_A ) as $row ) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		foreach ( (array) $this->db->get_results( $this->db->prepare( $select, $post_id, $from, $to ), ARRAY_A ) as $row ) {
 			$out[ (string) $row['bucket'] ] = (int) $row['views'];
 		}
 
 		return $out;
 	}
 
-	/** The first day with a per-day count (`MIN(day)`), null when history has no rows yet. Asked once. */
 	public function start(): ?Day {
 		if ( ! $this->started ) {
 			$min           = $this->db->get_var( "SELECT MIN(`day`) FROM `{$this->schema->days_table()}`" );

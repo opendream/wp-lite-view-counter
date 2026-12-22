@@ -5,10 +5,6 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/**
- * The per-post history page (I.history): header, tabs, range bar, one table, sum line, undated note.
- * Reads through History only (V30) and writes nothing (V24).
- */
 final class HistoryPage {
 
 	private const CSS = '.lvc-hist-head{margin:0 0 4px}.lvc-hist-meta{margin:4px 0;color:#50575e}.lvc-hist-total{margin:8px 0 12px;font-size:14px}.lvc-hist-total strong{font-size:20px;font-weight:600}.lvc-hist-tabs{margin:12px 0 0}.lvc-history{max-width:640px;margin-top:12px}.lvc-history th[scope=row]{width:38%;font-weight:400}.lvc-history td{vertical-align:middle}.lvc-bar{display:flex;align-items:center;gap:12px}.lvc-num{flex:0 0 56px;text-align:right;font-variant-numeric:tabular-nums}.lvc-track{flex:1 1 auto;display:flex;align-items:center;height:6px}.lvc-track span{display:block;height:6px;background:#2271b1;border-radius:1px}.lvc-nohistory th,.lvc-nohistory td,.lvc-muted{color:#646970}.lvc-muted{font-style:italic}.lvc-sum{margin:12px 0 4px}';
@@ -123,8 +119,6 @@ final class HistoryPage {
 	}
 
 	/**
-	 * One entry per day, month or year of the range up to today, oldest first.
-	 *
 	 * @return array<int, array{key: string, first: Day, last: Day}>
 	 */
 	private function buckets( Period $period, ?Day $start ): array {
@@ -163,7 +157,6 @@ final class HistoryPage {
 	/**
 	 * @param array<int, array{key: string, first: Day, last: Day}> $rows
 	 * @param array<string, int>                                    $views
-	 * @return int Views listed in the table.
 	 */
 	private function table( array $rows, array $views, ?Day $start ): int {
 		$unit  = $this->request->period->unit;
@@ -198,7 +191,7 @@ final class HistoryPage {
 			}
 			printf(
 				'<tr><th scope="row">%s</th><td><div class="lvc-bar"><span class="lvc-num">%s</span><span class="lvc-track" aria-hidden="true">%s</span></div></td></tr>',
-				$label, // Escaped above.
+				$label,
 				esc_html( number_format_i18n( $count ) ),
 				$count > 0 && $max > 0 ? sprintf( '<span style="width:%s%%"></span>', esc_attr( number_format( $count / $max * 100, 1, '.', '' ) ) ) : ''
 			);
@@ -233,10 +226,8 @@ final class HistoryPage {
 	}
 
 	/**
-	 * Where a month or year row leads: its days or its months, keeping the way back to the list.
-	 *
 	 * @param array{key: string, first: Day, last: Day} $row
-	 * @return array{string, string}|null URL and title
+	 * @return array{string, string}|null
 	 */
 	private function row_url( array $row ): ?array {
 		switch ( $this->request->view ) {
@@ -289,7 +280,7 @@ final class HistoryPage {
 		) . '</p>';
 	}
 
-	/** @return array<string, string> Params that identify the post and keep the way back, for every link on the page. */
+	/** @return array<string, string> */
 	private function link_args(): array {
 		$args = array( 'page' => AdminPage::SLUG, HistoryRequest::POST_PARAM => (string) $this->request->post->ID );
 		$back = $this->request->back_query();
@@ -304,7 +295,6 @@ final class HistoryPage {
 		return PeriodBar::url( $this->link_args() + array( HistoryRequest::VIEW_PARAM => $view->value ) );
 	}
 
-	/** The list in the state the admin left it. */
 	private function list_url(): string {
 		return PeriodBar::url( array( 'page' => AdminPage::SLUG ) + $this->request->back->back_args() );
 	}

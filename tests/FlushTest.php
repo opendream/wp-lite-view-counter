@@ -71,7 +71,6 @@ final class FlushTest extends WP_UnitTestCase {
 		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`, `' . self::PROBE . '_days`, `' . self::PROBE . '_months`' );
 	}
 
-	/** The counts upsert of a batch (the days and months upserts of it use their own tables). */
 	private static function is_counts_upsert( string $q ): bool {
 		return str_starts_with( ltrim( $q ), 'INSERT INTO `' . LVC\schema()->table() . '` ' );
 	}
@@ -103,7 +102,7 @@ final class FlushTest extends WP_UnitTestCase {
 		return $wpdb->get_row( $wpdb->prepare( "SELECT initial_value, views, total FROM `{$table}` WHERE post_id = %d", $post_id ), ARRAY_A );
 	}
 
-	/** @param array<int|string, int> $counts field → views; a bare post id is a legacy v1 field */
+	/** @param array<int|string, int> $counts */
 	private function buffer( string $key, array $counts ): void {
 		foreach ( $counts as $field => $n ) {
 			$this->own->hIncrBy( $key, (string) $field, $n );
@@ -114,12 +113,7 @@ final class FlushTest extends WP_UnitTestCase {
 		return (string) file_get_contents( $this->log_file );
 	}
 
-	/**
-	 * Acceptance 3, V4, V5, V26: dated fields move into `views`, `_days` and `_months`, leave Redis,
-	 * and `initial_value` is untouched.
-	 *
-	 * @dataProvider modes
-	 */
+	/** @dataProvider modes */
 	public function test_flush_moves_counts_into_views( bool $generated ): void {
 		global $wpdb;
 		$schema = LVC\schema();
@@ -161,7 +155,7 @@ final class FlushTest extends WP_UnitTestCase {
 		);
 	}
 
-	/** @return string[] `post@date=views` rows of a history table, in order */
+	/** @return string[] */
 	private function history( string $table, string $column ): array {
 		global $wpdb;
 		$out = array();
@@ -171,7 +165,6 @@ final class FlushTest extends WP_UnitTestCase {
 		return $out;
 	}
 
-	/** V26: a legacy `<post_id>` field (buffered by v1) adds to `views` only; its dated twin adds to all three. */
 	public function test_legacy_field_counts_toward_totals_only(): void {
 		$this->buffer( RedisBuffer::PENDING, array( 701 => 3, '701:20261222' => 2, 702 => 4 ) );
 
@@ -186,7 +179,6 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->assertSame( '', $this->log() );
 	}
 
-	/** C21: the day was fixed when the view was recorded, however late the flush runs. */
 	public function test_day_comes_from_record_time_not_flush_time(): void {
 		$config   = self::config();
 		$old      = Day::from_key( '20250101' );
@@ -201,7 +193,6 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->assertNotSame( '2025-01-01', Day::today()->sql(), 'the flush ran on a later day' );
 	}
 
-	/** V12, V26, C10: a failing history upsert rolls the batch back in all three tables and keeps the fields in Redis. */
 	public function test_failed_history_write_leaves_no_partial_write_and_keeps_the_batch(): void {
 		$this->buffer( RedisBuffer::PENDING, array( '721:20261201' => 2, '722:20261202' => 1, 723 => 5 ) );
 		$break = static fn ( string $q ): string => str_starts_with( ltrim( $q ), 'INSERT INTO `' . LVC\schema()->days_table() . '` ' ) ? 'INSERT INTO lvc_no_such_table (x) VALUES (1)' : $q;
@@ -224,7 +215,6 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->own->exists( Flusher::LOCK ) );
 		$this->assertStringContainsString( '[lvc] write of 3 posts failed, rolled back', $this->log() );
 
-		// The next run writes everything, once.
 		$this->assertSame( array( 721 => 2, 722 => 1, 723 => 5 ), self::flusher()->flush() );
 		$this->assertSame( '2', $this->row( 721 )['views'] );
 		$this->assertSame( array( '721@2026-12-01=2', '722@2026-12-02=1' ), $this->history( LVC\schema()->days_table(), 'day' ) );
@@ -232,7 +222,6 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $this->own->exists( self::KEYS ) );
 	}
 
-	/** V27: several days, months and posts in one run, plus a second run over the same rows. */
 	public function test_history_sums_hold_across_months_and_runs(): void {
 		$this->buffer(
 			RedisBuffer::PENDING,
@@ -357,7 +346,6 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->assertSame( array( '631@2026-12-22=1' ), $this->history( LVC\schema()->days_table(), 'day' ) );
 	}
 
-	/** V12: 1,200 fields → three transactions of at most 500 fields. */
 	public function test_batches_of_500(): void {
 		$counts = array();
 		for ( $id = 10001; $id <= 11200; $id++ ) {

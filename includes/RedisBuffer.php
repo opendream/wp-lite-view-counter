@@ -6,8 +6,6 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id>:<YYYYMMDD> 1` in the plugin's own db (V8, V9).
- *
  * Any failure (connect, AUTH, SELECT, a command returning false, a RedisException) makes `add()`
  * return false so the caller writes the view with `direct`; nothing is ever written before
  * SELECT succeeds, so counts never land in db 0. The connection is plain `connect()`, not
@@ -40,7 +38,6 @@ final class RedisBuffer {
 		$this->factory = $factory ?? static fn (): \Redis => new \Redis();
 	}
 
-	/** Adds one view on `$day` to `lvc:pending`. False when the view must go `direct`. */
 	public function add( int $post_id, Day $day ): bool {
 		if ( $post_id <= 0 ) {
 			return false;

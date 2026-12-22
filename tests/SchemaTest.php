@@ -80,7 +80,7 @@ final class SchemaTest extends WP_UnitTestCase {
 		return $out;
 	}
 
-	/** @return array<string, string[]> index name → columns in order */
+	/** @return array<string, string[]> */
 	private function indexes_of( string $table ): array {
 		global $wpdb;
 		$out = array();
@@ -93,7 +93,6 @@ final class SchemaTest extends WP_UnitTestCase {
 		}, $out );
 	}
 
-	/** C7, V15: install creates the counts table and both history tables, named after the counts table. */
 	public function test_install_creates_history_tables(): void {
 		$schema = $this->schema();
 
@@ -132,7 +131,6 @@ final class SchemaTest extends WP_UnitTestCase {
 		$this->assertSame( $wpdb->prefix . 'lite_view_counts_days', LVC\schema()->days_table() );
 	}
 
-	/** V28: marker `1` (v1 install) → upgrade creates the history tables, keeps rows, and never runs the seed. */
 	public function test_upgrade_from_marker_1_creates_tables_without_seeding(): void {
 		global $wpdb;
 		$seeded = 0;
@@ -147,7 +145,6 @@ final class SchemaTest extends WP_UnitTestCase {
 		$this->assertTrue( $schema->install() );
 		$this->assertSame( 1, $seeded, 'fresh install (marker unset) seeds' );
 
-		// Back to a v1 site: no history tables, marker 1, counted rows present.
 		$wpdb->query( 'DROP TABLE `' . $schema->days_table() . '`, `' . $schema->months_table() . '`' );
 		$wpdb->query( 'INSERT INTO `' . self::TABLE . '` (post_id, initial_value, views) VALUES (9, 40, 2)' );
 		update_option( Schema::OPTION, '1' );
@@ -162,7 +159,6 @@ final class SchemaTest extends WP_UnitTestCase {
 		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
 	}
 
-	/** V15: the marker waits for every table; a failing history table is retried next request. */
 	public function test_history_table_failure_leaves_marker_unset_then_retries(): void {
 		$break = static fn ( string $q ): string => str_contains( $q, self::TABLE . '_months' ) && str_starts_with( ltrim( $q ), 'CREATE' )
 			? 'CREATE TABLE `' . self::TABLE . '_months` (broken'

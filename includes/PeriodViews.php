@@ -5,13 +5,6 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/**
- * Period views per post for the View counts list (V29): the only code that reads history for the list.
- *
- * Whole months come from `_months`, only the partial-month edges of a Day range from `_days`
- * (Month and Year units never touch `_days`). Each piece is grouped by post before the pieces are added.
- * Bounds are DATE literals from Day, never from input.
- */
 final class PeriodViews {
 
 	private Schema $schema;
@@ -20,7 +13,6 @@ final class PeriodViews {
 		$this->schema = $schema;
 	}
 
-	/** A derived table `(post_id, v)`: one row per post that has views in the period. */
 	public function sql( Period $period ): string {
 		$start = $period->start;
 		$end   = $period->end;

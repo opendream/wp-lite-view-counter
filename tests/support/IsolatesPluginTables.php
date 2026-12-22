@@ -2,17 +2,11 @@
 declare(strict_types=1);
 
 /**
- * Isolation for tests that run the real CountsWriter.
- *
  * WP_UnitTestCase wraps each test in a transaction and rolls it back. CountsWriter issues
  * START TRANSACTION, and MySQL commits an open transaction first, so the write (and whatever the
  * test did before it) survives the rollback. Rows in the three plugin tables would leak into later
  * tests and later runs, because the MySQL container persists. (Posts committed this way are
  * removed by WP_UnitTestCase at the end of each test class, so they cannot cross classes.)
- *
- * Scheme, explicit cleanup: call `empty_plugin_tables()` (DELETE the three real plugin tables, then COMMIT)
- * after `parent::set_up()` and after `parent::tear_down()`, so a failing or fatally aborted test is
- * still cleaned by the next one. `tests/bootstrap.php` also truncates them once per run.
  */
 trait IsolatesPluginTables {
 
@@ -26,7 +20,6 @@ trait IsolatesPluginTables {
 		$wpdb->query( 'COMMIT' );
 	}
 
-	/** V27: per post SUM(days) = SUM(months) <= counts.views; each month = the SUM of its days. */
 	private function assert_history_sums_hold( LVC\Schema $schema ): void {
 		global $wpdb;
 		$counts = $schema->table();

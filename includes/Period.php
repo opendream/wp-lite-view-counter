@@ -5,7 +5,6 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** The unit of a period choice (I.admin, Period v1.1). */
 enum Unit: string {
 	case All   = 'all';
 	case Day   = 'day';
@@ -13,10 +12,6 @@ enum Unit: string {
 	case Year  = 'year';
 }
 
-/**
- * A unit plus an inclusive day range: the first day of `from` to the last day of `to`, both in the unit.
- * Parsed once from the request; the list (I.admin) uses it now and the per-post history (I.history) reuses it.
- */
 final class Period {
 
 	private function __construct(
@@ -29,15 +24,10 @@ final class Period {
 		return new self( Unit::All, null, null );
 	}
 
-	/** The unit's period that contains `$today`: today, this month, this year. */
 	public static function current( Unit $unit, Day $today ): self {
 		return self::parse( $unit, null, null, $today );
 	}
 
-	/**
-	 * `$from` and `$to` in the unit's form (`YYYY-MM-DD` | `YYYY-MM` | `YYYY`, real dates only).
-	 * A missing or invalid bound becomes the current period's; `to` before `from` is swapped.
-	 */
 	public static function parse( Unit $unit, ?string $from, ?string $to, Day $today ): self {
 		if ( Unit::All === $unit ) {
 			return self::all();
@@ -51,7 +41,6 @@ final class Period {
 		return new self( $unit, $from, self::last_day( $unit, $to ) );
 	}
 
-	/** The range moved by its own length: 1–15 Dec → 16–30 Dec. Stays put past the supported years. */
 	public function shift( int $dir ): self {
 		if ( null === $this->start || null === $this->end ) {
 			return $this;
@@ -75,7 +64,6 @@ final class Period {
 		return null === $day_start || null === $day_end ? $this : new self( $this->unit, $day_start, $day_end );
 	}
 
-	/** The last `$n` days of a Day range, ending at `end`; the range itself when it is not longer (I.history cap). */
 	public function last_days( int $n ): self {
 		if ( Unit::Day !== $this->unit || null === $this->start || null === $this->end ) {
 			return $this;
@@ -88,7 +76,6 @@ final class Period {
 		return new self( $this->unit, Day::from_sql( $start->format( 'Y-m-d' ) ) ?? $this->start, $this->end );
 	}
 
-	/** Calendar days from `start` to `end` inclusive; 0 for All. */
 	public function days(): int {
 		if ( null === $this->start || null === $this->end ) {
 			return 0;
@@ -97,17 +84,14 @@ final class Period {
 		return (int) $this->date( $this->start )->diff( $this->date( $this->end ) )->days + 1;
 	}
 
-	/** `lvc_from` in the unit's form; null for All. */
 	public function from_param(): ?string {
 		return null === $this->start ? null : self::param( $this->unit, $this->start );
 	}
 
-	/** `lvc_to` in the unit's form; null for All. */
 	public function to_param(): ?string {
 		return null === $this->end ? null : self::param( $this->unit, $this->end );
 	}
 
-	/** `Dec 2026`, `Sep–Dec 2026`, `1–15 Dec 2026`, `28 Nov – 3 Dec 2026`, `2024–2026`. Empty for All. */
 	public function label(): string {
 		if ( null === $this->start || null === $this->end ) {
 			return '';
@@ -142,7 +126,6 @@ final class Period {
 		}
 	}
 
-	/** The day in the site language, `j M Y` unless another `wp_date()` format is given. */
 	public static function day_label( Day $day, string $format = 'j M Y' ): string {
 		$date = new \DateTimeImmutable( $day->sql() . ' 00:00:00', new \DateTimeZone( 'UTC' ) );
 
@@ -161,7 +144,6 @@ final class Period {
 		};
 	}
 
-	/** First day of the bound in its unit, or null when the text is not a real one. */
 	private static function bound( Unit $unit, ?string $text ): ?Day {
 		if ( null === $text ) {
 			return null;
@@ -173,7 +155,6 @@ final class Period {
 		};
 	}
 
-	/** Last day of the unit that starts at `$first`. */
 	private static function last_day( Unit $unit, Day $first ): Day {
 		$d    = new \DateTimeImmutable( $first->sql(), new \DateTimeZone( 'UTC' ) );
 		$last = match ( $unit ) {

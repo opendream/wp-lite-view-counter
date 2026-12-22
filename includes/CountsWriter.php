@@ -5,16 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/**
- * The only code that writes view counts: counts, `_days` and `_months` in one transaction (V25, V26).
- *
- * Any failed statement rolls the whole write back, so the three tables never disagree (V27) and the
- * caller can keep the data and retry. InnoDB assumed; on MyISAM the statements still run but are not atomic.
- *
- * In fallback mode `total` is a plain column, so the counts upsert sets it too (V5). It is assigned
- * before `views` so the result is the same whether the server applies assignments left to right
- * (MySQL) or from the old row (MariaDB SIMULTANEOUS_ASSIGNMENT).
- */
+/** InnoDB assumed; on MyISAM the statements still run but are not atomic. */
 final class CountsWriter {
 
 	private \wpdb $db;
@@ -26,7 +17,6 @@ final class CountsWriter {
 		$this->schema = $schema;
 	}
 
-	/** Never prints or throws. False (and a log line) when the write failed and was rolled back. */
 	public function write( Tally $tally ): bool {
 		if ( $tally->is_empty() ) {
 			return true;
@@ -60,7 +50,7 @@ final class CountsWriter {
 		return $sql;
 	}
 
-	/** One statement for all posts (C8). @param array<int, int> $per_post post_id → views to add */
+	/** @param array<int, int> $per_post */
 	private function counts_sql( array $per_post ): string {
 		$table     = $this->schema->table();
 		$generated = $this->schema->total_is_generated();
@@ -73,9 +63,7 @@ final class CountsWriter {
 			: "INSERT INTO `{$table}` (post_id, views, total) VALUES " . implode( ',', $rows ) . ' ON DUPLICATE KEY UPDATE total = initial_value + views + VALUES(views), views = views + VALUES(views)';
 	}
 
-	/**
-	 * @param array<string, array<int, int>> $per_period `YYYY-MM-DD` → post_id → views; dates come from Day, never from input
-	 */
+	/** @param array<string, array<int, int>> $per_period */
 	private function history_sql( string $table, string $column, array $per_period ): string {
 		$rows = array();
 		foreach ( $per_period as $date => $per_post ) {

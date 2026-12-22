@@ -12,7 +12,6 @@ enum Sort: string {
 	case Date   = 'date';
 	case Period = 'period';
 
-	/** The WP_Query `orderby` value (V13 for Total). Period gets its ORDER BY from AdminPage::period_clauses, so `date` is only a placeholder. */
 	public function orderby(): string {
 		return match ( $this ) {
 			self::Total => Ordering::ORDERBY,
@@ -66,7 +65,6 @@ final class ViewsRequest {
 	/**
 	 * @param array<mixed>  $get
 	 * @param string[]      $counted_types
-	 * @param Day           $today         Today in the site timezone; a parameter so tests can fix it.
 	 */
 	public static function parse( array $get, array $counted_types, Day $today ): self {
 		$text = static fn ( string $key ): ?string => isset( $get[ $key ] ) && is_string( $get[ $key ] ) ? $get[ $key ] : null;
@@ -93,7 +91,7 @@ final class ViewsRequest {
 		return Unit::All === $period->unit ? Sort::Total : Sort::Period;
 	}
 
-	/** @return array<string, string> The period's URL arguments; none for All time. */
+	/** @return array<string, string> */
 	public static function period_args( Period $period ): array {
 		if ( Unit::All === $period->unit ) {
 			return array();
@@ -105,16 +103,12 @@ final class ViewsRequest {
 		);
 	}
 
-	/**
-	 * The request's non-default params as URL arguments (the list and hidden fields keep them across links).
-	 *
-	 * @return array<string, string>
-	 */
+	/** @return array<string, string> */
 	public function url_args(): array {
 		return self::period_args( $this->period ) + $this->filter_args();
 	}
 
-	/** @return array<string, string> url_args() without the period: the views, type, month, category and search filters. */
+	/** @return array<string, string> */
 	public function filter_args(): array {
 		$args = array();
 		if ( Has::All !== $this->has ) {
@@ -135,12 +129,7 @@ final class ViewsRequest {
 		return $args;
 	}
 
-	/**
-	 * The list state the History page carries in `lvc_back`: url_args() plus a non-default sort and page.
-	 * Parsing it again gives an equal request.
-	 *
-	 * @return array<string, string>
-	 */
+	/** @return array<string, string> */
 	public function back_args(): array {
 		$args = $this->url_args();
 		if ( $this->sort !== self::default_sort( $this->period ) ) {
@@ -257,9 +246,6 @@ final class AdminPage {
 	}
 
 	/**
-	 * Period mode (V29): the period's grouped views joined once, selected as `lvc_period_views` so the
-	 * column reads the row, filtered by `lvc_has` and (for Sort::Period) ordered with the V13 tie-break.
-	 *
 	 * @param array<string, string> $clauses
 	 * @return array<string, string>
 	 */
@@ -315,9 +301,6 @@ final class AdminPage {
 	}
 
 	/**
-	 * Published posts of the counted types, and how many of them have views (in the period, when one is set).
-	 * Ignores the other filters.
-	 *
 	 * @param string[] $types
 	 * @return array{all: int, with: int, none: int}
 	 */
@@ -402,9 +385,7 @@ final class AdminPage {
 	}
 
 	/**
-	 * The same report as `wp lvc status`, as one paragraph and a notice per warning.
-	 *
-	 * @param array<string, mixed> $r `cli()->report()`
+	 * @param array<string, mixed> $r
 	 */
 	private function status_line( array $r ): void {
 		if ( 'direct' === $r['backend'] ) {

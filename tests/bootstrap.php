@@ -20,7 +20,6 @@ tests_add_filter(
 
 require $lvc_tests_dir . '/includes/bootstrap.php';
 
-// The plugin tables outlive test runs; start every run from empty ones.
 foreach ( array( LVC\schema()->table(), LVC\schema()->days_table(), LVC\schema()->months_table() ) as $lvc_table ) {
 	$GLOBALS['wpdb']->query( "TRUNCATE TABLE `{$lvc_table}`" );
 }
