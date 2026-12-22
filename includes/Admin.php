@@ -332,6 +332,7 @@ final class AdminPage {
 		$table->search_box_html();
 		$table->display();
 		echo '</form>';
+		$table->period_footer();
 		echo '<form method="get" id="' . esc_attr( ViewsTable::PAGE_FORM ) . '">' . $this->hidden_fields( $request, array_filter( array( ViewsRequest::TYPE_PARAM => $request->type, 'm' => $request->month > 0 ? (string) $request->month : null, 'cat' => $request->cat > 0 ? (string) $request->cat : null, 's' => '' === $request->search ? null : $request->search ) ) ) . '</form></div>';
 	}
 

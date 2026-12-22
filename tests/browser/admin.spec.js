@@ -104,6 +104,7 @@ test( 'View counts page: period list, Month range and Day range across a month e
 	expect( await titles() ).toEqual( [ title( 2 ), title( 1 ), title( 3 ) ] );
 	expect( await cells() ).toEqual( [ '110', '7', '0' ] );
 	await expect( page.locator( 'th#imported' ) ).toHaveCount( 0 );
+	await expect( page.locator( '.lvc-footer' ) ).toContainText( 'Views · Sep–Dec 2026 = views counted 1 Sep 2026 – ' );
 	await shot( 'view-counts-month.png' );
 
 	await page.goto( `/wp-admin/index.php?page=lvc-views&lvc_period=day&lvc_from=2026-11-28&lvc_to=2026-12-03&s=${ search }` );
@@ -121,7 +122,18 @@ test( 'View counts page: period list, Month range and Day range across a month e
 	await expect( page ).toHaveURL( /lvc_from=2026-12-04&lvc_to=2026-12-09/ );
 	await expect( page.locator( 'th#period' ) ).toContainText( 'Views · 4–9 Dec 2026' );
 	await page.locator( '.lvc-units a', { hasText: 'Month' } ).click();
-	await expect( page.locator( '#lvc-lvc_from' ) ).toHaveAttribute( 'type', 'month' );
+	await expect( page.locator( 'select#lvc-lvc_from' ) ).toHaveValue( '2026-12' );
+	await expect( page.locator( 'select#lvc-lvc_from option:checked' ) ).toHaveText( 'December 2026' );
+	await page.locator( 'select#lvc-lvc_from' ).selectOption( '2026-09' );
+	await page.locator( 'select#lvc-lvc_to' ).selectOption( '2026-12' );
+	await page.locator( '.lvc-range button' ).click();
+	await expect( page ).toHaveURL( /lvc_period=month.*lvc_from=2026-09.*lvc_to=2026-12/ );
+	await expect( page.locator( '.lvc-footer' ) ).toContainText( 'Views · Sep–Dec 2026 = views counted 1 Sep 2026 – ' );
+	await expect( page.locator( '.lvc-footer' ) ).toContainText( ' time.' );
+	await page.locator( '.lvc-units a', { hasText: 'Year' } ).click();
+	await expect( page.locator( 'select#lvc-lvc_to' ) ).toHaveValue( '2026' );
+	await expect( page.locator( '.lvc-footer' ) ).toContainText( 'Views · 2026 = views counted 1 Jan 2026 – ' );
+	await shot( 'view-counts-year.png' );
 	await page.locator( '.lvc-units a', { hasText: 'All time' } ).click();
 	await expect( page.locator( 'th#imported' ) ).toHaveCount( 1 );
 } );
