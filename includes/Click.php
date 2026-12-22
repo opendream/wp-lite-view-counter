@@ -49,7 +49,8 @@ final class Target {
 
 	/**
 	 * C27, the one normalisation: scheme and host lower-cased, fragment dropped; a file also drops the query.
-	 * Null when it is not an absolute `scheme://host…` URL or exceeds 2048 bytes. Idempotent.
+	 * Null when it is not an absolute `scheme://host…` URL, exceeds 2048 bytes or holds a byte outside printable
+	 * ASCII (0x21–0x7E), so no stored URL can fail a flush batch on charset (V12). Idempotent.
 	 */
 	public static function normalise( string $url, ClickKind $kind ): ?string {
 		if ( 1 !== preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://([^/?\#]*)([^\#]*)#', $url, $m ) || '' === $m[2] ) {
@@ -63,7 +64,7 @@ final class Target {
 		}
 		$out = strtolower( $m[1] ) . '://' . $authority . $rest;
 
-		return strlen( $out ) > self::MAX_URL ? null : $out;
+		return strlen( $out ) > self::MAX_URL || 1 === preg_match( '/[^\x21-\x7E]/', $out ) ? null : $out;
 	}
 
 	/**
