@@ -124,13 +124,12 @@ final class History {
 		$column = $days ? 'day' : 'month';
 		$from   = $days ? $period->start->sql() : $period->start->month_sql();
 		$to     = $days ? $period->end->sql() : $period->end->month_sql();
-		$select = match ( $period->unit ) {
-			Unit::Year => "SELECT YEAR(`month`) AS bucket, SUM(views) AS views FROM `{$table}` WHERE post_id = %d AND `month` BETWEEN %s AND %s GROUP BY bucket",
-			default    => "SELECT `{$column}` AS bucket, views FROM `{$table}` WHERE post_id = %d AND `{$column}` BETWEEN %s AND %s",
-		};
+		$query  = Unit::Year === $period->unit
+			? $this->db->prepare( 'SELECT YEAR(`month`) AS bucket, SUM(views) AS views FROM %i WHERE post_id = %d AND `month` BETWEEN %s AND %s GROUP BY bucket', $table, $post_id, $from, $to )
+			: $this->db->prepare( 'SELECT %i AS bucket, views FROM %i WHERE post_id = %d AND %i BETWEEN %s AND %s', $column, $table, $post_id, $column, $from, $to );
 
 		$out = array();
-		foreach ( (array) $this->db->get_results( $this->db->prepare( $select, $post_id, $from, $to ), ARRAY_A ) as $row ) {
+		foreach ( (array) $this->db->get_results( $query, ARRAY_A ) as $row ) {
 			$out[ (string) $row['bucket'] ] = (int) $row['views'];
 		}
 

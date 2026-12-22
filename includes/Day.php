@@ -41,4 +41,20 @@ final class Day {
 	public function month_sql(): string {
 		return substr( $this->ymd, 0, 8 ) . '01';
 	}
+
+	public function first_of_month(): self {
+		return new self( $this->month_sql() );
+	}
+
+	public function last_of_month(): self {
+		return new self( gmdate( 'Y-m-t', (int) strtotime( $this->ymd . ' UTC' ) ) );
+	}
+
+	public function next_month(): self {
+		return new self( gmdate( 'Y-m-01', (int) strtotime( $this->month_sql() . ' UTC +1 month' ) ) );
+	}
+
+	public function previous_month(): self {
+		return new self( gmdate( 'Y-m-01', (int) strtotime( $this->month_sql() . ' UTC -1 month' ) ) );
+	}
 }

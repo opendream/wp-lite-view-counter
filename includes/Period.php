@@ -49,7 +49,7 @@ final class Period {
 		}
 		$s = $this->date( $this->start );
 		$e = $this->date( $this->end );
-		if ( Unit::Day === $this->unit && ! ( '01' === $s->format( 'd' ) && $e->format( 't' ) === $e->format( 'd' ) ) ) {
+		if ( Unit::Day === $this->unit && ! $this->covers_whole_months() ) {
 			$days  = (int) $s->diff( $e )->days + 1;
 			$start = $s->modify( sprintf( '%+d days', $dir * $days ) );
 			$end   = $e->modify( sprintf( '%+d days', $dir * $days ) );
@@ -64,6 +64,12 @@ final class Period {
 		$day_end   = Day::from_sql( $end->format( 'Y-m-d' ) );
 
 		return null === $day_start || null === $day_end ? $this : new self( $this->unit, $day_start, $day_end );
+	}
+
+	private function covers_whole_months(): bool {
+		return null !== $this->start && null !== $this->end
+			&& $this->start->sql() === $this->start->month_sql()
+			&& $this->end->sql() === $this->end->last_of_month()->sql();
 	}
 
 	public function last_days( int $n ): self {
