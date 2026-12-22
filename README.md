@@ -10,7 +10,7 @@ A WordPress plugin that counts views of single posts and ranks posts by them, bu
 
 > **Status: 0.2.1, early release.** Fully tested in Docker (PHPUnit, WP-CLI and browser tests), but not yet used in production. The Powerkit adapter has not yet been tested against a real Powerkit install. Please report problems in the issue tracker.
 
-It counts lifetime totals only. There is no daily or monthly history, no unique-visitor de-duplication and no multisite network activation. The one wp-admin screen, Dashboard › View counts (editors and admins), lists the posts of every counted post type (pages too, when counted) with their imported, counted and total views, with sort, filters and the flush status.
+It keeps a lifetime total per post and, since v1.1, a count per post per day. There is no unique-visitor de-duplication and no multisite network activation. The one wp-admin screen, Dashboard › View counts (editors and admins), lists the posts of every counted post type (pages too, when counted) with their imported, counted and total views, with sort, filters, a period choice (day, month or year range) and the flush status. Its History link opens one post's daily, monthly or yearly counts (see [Per-day history](#per-day-history)).
 
 Requirements: PHP 8.1+, WordPress 6.4+, single site. MySQL 5.7+ or MariaDB 10.2+ is recommended (older servers work, see [Data](#data)). Redis is optional and needs the phpredis extension.
 
@@ -26,6 +26,7 @@ Requirements: PHP 8.1+, WordPress 6.4+, single site. MySQL 5.7+ or MariaDB 10.2+
 - [Popular-posts widgets (Powerkit)](#popular-posts-widgets-powerkit)
 - [WP-CLI](#wp-cli)
 - [Data](#data)
+- [Per-day history](#per-day-history)
 - [Known limits](#known-limits)
 - [Rollout lessons](#rollout-lessons)
 - [Uninstall](#uninstall)
@@ -209,7 +210,7 @@ The `adapters/powerkit.php` adapter makes the Powerkit "Posts" widget rank by th
 
 ## Data
 
-One table, `{prefix}lite_view_counts`:
+The lifetime counts are in one table, `{prefix}lite_view_counts` (the history tables are described in [Per-day history](#per-day-history)):
 
 | Column | Meaning |
 |---|---|
@@ -221,6 +222,20 @@ One table, `{prefix}lite_view_counts`:
 A post with no row has 0 views. On MySQL 5.7+ / MariaDB 10.2+ `total` is a stored generated column; on older servers the plugin keeps it up to date in every write.
 
 No view data is stored in postmeta or options. The only option is `lvc_schema_version`, the install marker. No IP address or user agent is stored, and no cookie is set.
+
+## Per-day history
+
+From v1.1 the plugin also counts views per post per day and per month. Dashboard › View counts can show the views in a day, month or year range, and each row's History link opens one post's daily, monthly and yearly counts.
+
+- **History starts when v1.1 is installed.** Earlier views are in the lifetime total but have no dates. Imported counts (`initial_value`) never have dates, and imports never write history.
+- **Days are in the site timezone.** A view belongs to the day it was recorded (the endpoint request), not the day it was flushed. Changing the site timezone later does not move stored rows.
+- **Two more tables:** `{prefix}lite_view_counts_days` (one row per post per day) and `{prefix}lite_view_counts_months` (one row per post per month, kept so month and year ranges do not scan day rows). If you set `LVC_TABLE`, both names follow it.
+- **Writes are atomic on InnoDB.** Each view (`direct`) or flush batch (`redis`) updates the lifetime count, the day row and the month row in one transaction, so they stay equal. On MyISAM the writes still run but a failure can leave them out of step. The plugin assumes InnoDB.
+- **Size.** About 119 bytes per day row including indexes, measured on one site: roughly 55 MB a year at about 1,250 distinct posts viewed a day. The month table adds at most about 6.4 MB a year at about 4,700 posts. These are one site's numbers; yours scale with how many posts get views each day.
+- **No retention.** History is kept forever. Nothing is deleted or rolled up; a retention setting is a later design item.
+- **History page limits.** The Daily tab lists at most 366 days at a time; use Monthly or Yearly for longer ranges. Rows before the first recorded day show "no history". Reading history does not write anything.
+- **Upgrading from v1.0.** The plugin creates the two tables on the first request after the update. If that fails (for example the database user cannot `CREATE TABLE`), counting views fails until the tables exist, because every write includes them. The plugin retries the install on every request and logs the failure, so either give the database user the right to create tables or create the two tables by hand (the statements are in `includes/Schema.php`). `wp lvc status` shows the history start day, or "none yet".
+- **Buffered views at upgrade.** Views Redis buffered before the update (field `<post_id>`, no day) count toward the lifetime total only.
 
 ## Known limits
 
