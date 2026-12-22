@@ -8,11 +8,12 @@ defined( 'ABSPATH' ) || exit;
 /** The per-post history page (I.history): reads through History only (V30), writes nothing (V24). */
 final class HistoryPage {
 
-	private const CSS = '.lvc-hist-head{margin:0 0 4px}.lvc-hist-meta{margin:4px 0;color:#50575e}.lvc-hist-total{margin:8px 0 12px;font-size:14px}.lvc-hist-total strong{font-size:20px;font-weight:600}.lvc-hist-tabs{margin:12px 0 0}.lvc-history{max-width:640px;margin-top:12px}.lvc-history th[scope=row]{width:38%;font-weight:400}.lvc-history td{vertical-align:middle}.lvc-bar{display:flex;align-items:center;gap:12px}.lvc-num{flex:0 0 56px;text-align:right;font-variant-numeric:tabular-nums}.lvc-track{flex:1 1 auto;display:flex;align-items:center;height:6px}.lvc-track span{display:block;height:6px;background:#2271b1;border-radius:1px}.lvc-nohistory th,.lvc-nohistory td,.lvc-muted{color:#646970}.lvc-muted{font-style:italic}.lvc-sum{margin:12px 0 4px}';
+	private const CSS = '.lvc-hist-head{margin:0 0 4px}.lvc-hist-meta{margin:4px 0;color:#50575e}.lvc-hist-total{margin:8px 0 12px;font-size:14px}.lvc-hist-total strong{font-size:20px;font-weight:600}.lvc-hist-tabs{margin:12px 0 0}.lvc-history{max-width:640px;margin-top:12px}.lvc-history th[scope=row]{width:38%;font-weight:400}.lvc-history td{vertical-align:middle}.lvc-bar{display:flex;align-items:center;gap:12px}.lvc-num{flex:0 0 56px;text-align:right;font-variant-numeric:tabular-nums}.lvc-track{flex:1 1 auto;display:flex;align-items:center;height:6px}.lvc-track span{display:block;height:6px;background:#2271b1;border-radius:1px}.lvc-nohistory th,.lvc-nohistory td,.lvc-muted{color:#646970}.lvc-muted{font-style:italic}.lvc-sum{margin:12px 0 4px}.lvc-clicked{margin:28px 0 8px}.lvc-clicks-history{max-width:640px}.lvc-clicks-history .lvc-target a{word-break:break-all}.lvc-num-col{text-align:right;font-variant-numeric:tabular-nums}';
 
 	public function __construct(
 		private HistoryRequest $request,
 		private History $history,
+		private ClickHistory $clicks,
 		private Day $today
 	) {}
 
@@ -41,6 +42,7 @@ final class HistoryPage {
 		$this->range_bar( $start );
 		$sum = $this->table( $rows, $views, $start );
 		$this->summary( $sum, $start, $counts );
+		$this->clicked( $post->ID );
 		echo '</div>';
 	}
 
@@ -240,6 +242,35 @@ final class HistoryPage {
 			AdminPage::url( $this->link_args() + array( HistoryRequest::VIEW_PARAM => $view->value ) + $period->args() ),
 			$word . ', ' . $period->label(),
 		);
+	}
+
+	/** The targets clicked from this post in the tab's range (I.history v1.2). */
+	private function clicked( int $post_id ): void {
+		$period = $this->request->period;
+		$rows   = $this->clicks->rows( $post_id, $period );
+
+		echo '<h2 class="lvc-clicked">' . esc_html__( 'Links and downloads clicked from this post', 'wp-lite-view-counter' ) . '</h2>';
+		if ( array() === $rows ) {
+			echo '<p class="lvc-note lvc-clicked-none">' . esc_html(
+				/* translators: %s: the range, such as "Sep–Dec 2026" */
+				sprintf( __( 'No clicks on links or downloads from this post in %s.', 'wp-lite-view-counter' ), $period->label() )
+			) . '</p>';
+			return;
+		}
+
+		echo '<table class="widefat striped lvc-clicks-history"><thead><tr><th scope="col">' . esc_html__( 'Target', 'wp-lite-view-counter' ) . '</th><th scope="col">' . esc_html__( 'Kind', 'wp-lite-view-counter' ) . '</th><th scope="col" class="lvc-num-col">' . esc_html(
+			/* translators: %s: the range, such as "Sep–Dec 2026" */
+			sprintf( __( 'Clicks in %s', 'wp-lite-view-counter' ), $period->label() )
+		) . '</th></tr></thead><tbody>';
+		foreach ( $rows as $row ) {
+			printf(
+				'<tr><td class="lvc-target">%s</td><td>%s</td><td class="lvc-num-col">%s</td></tr>',
+				TargetLabel::html( $row['kind'], $row['url'], false ),
+				esc_html( TargetLabel::kind_name( $row['kind'] ) ),
+				esc_html( number_format_i18n( $row['clicks'] ) )
+			);
+		}
+		echo '</tbody></table>';
 	}
 
 	/** @param array{initial_value: int, views: int, total: int} $counts */

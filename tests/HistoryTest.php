@@ -72,7 +72,7 @@ final class HistoryTest extends WP_UnitTestCase {
 		$request = $this->request( $get, $this->history_start() );
 		$this->assertNotNull( $request );
 		ob_start();
-		( new HistoryPage( $request, new History( $GLOBALS['wpdb'], LVC\schema() ), self::today() ) )->render();
+		( new HistoryPage( $request, new History( $GLOBALS['wpdb'], LVC\schema() ), new LVC\ClickHistory( $GLOBALS['wpdb'], LVC\schema() ), self::today() ) )->render();
 
 		return (string) ob_get_clean();
 	}
@@ -318,7 +318,7 @@ final class HistoryTest extends WP_UnitTestCase {
 
 		$request = HistoryRequest::parse( array( 'lvc_post' => (string) $none, 'lvc_view' => 'monthly' ), array( 'post' ), self::today(), fn (): ?Day => $this->history_start() );
 		ob_start();
-		( new HistoryPage( $request, new History( $wpdb, LVC\schema() ), self::today() ) )->render();
+		( new HistoryPage( $request, new History( $wpdb, LVC\schema() ), new LVC\ClickHistory( $wpdb, LVC\schema() ), self::today() ) )->render();
 		$html = (string) ob_get_clean();
 
 		$this->assertSame( array_fill( 0, 12, '0' ), array_column( $this->rows( $html ), 1 ) );
