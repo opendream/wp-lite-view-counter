@@ -243,7 +243,7 @@ final class HistoryPage {
 	private function row_url( array $row ): ?array {
 		switch ( $this->request->view ) {
 			case HistoryView::Monthly:
-				$period = Period::parse( Unit::Day, $row['first']->sql(), min( $row['last']->sql(), $this->today->sql() ), $this->today );
+				$period = Period::parse( Unit::Day, $row['first']->sql(), $row['last']->sql(), $this->today );
 				$view   = HistoryView::Daily;
 				$word   = __( 'Daily', 'wp-lite-view-counter' );
 				break;

@@ -129,7 +129,7 @@ final class HistoryTest extends WP_UnitTestCase {
 	public function test_each_tab_has_its_default_range(): void {
 		$daily = $this->request( array() );
 		$this->assertSame( HistoryView::Daily, $daily->view );
-		$this->assertSame( array( Unit::Day, '2026-12-01', '2026-12-21' ), array( $daily->period->unit, $daily->period->start?->sql(), $daily->period->end?->sql() ) );
+		$this->assertSame( array( Unit::Day, '2026-12-01', '2026-12-31' ), array( $daily->period->unit, $daily->period->start?->sql(), $daily->period->end?->sql() ) );
 
 		$monthly = $this->request( array( 'lvc_view' => 'monthly' ) );
 		$this->assertSame( array( Unit::Month, '2026-01-01', '2026-12-31' ), array( $monthly->period->unit, $monthly->period->start?->sql(), $monthly->period->end?->sql() ) );
@@ -382,7 +382,7 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( (string) $this->post, $december['lvc_post'] );
 		$this->assertSame( 'daily', $december['lvc_view'] );
 		$this->assertSame( '2026-12-01', $december['lvc_from'] );
-		$this->assertSame( '2026-12-21', $december['lvc_to'], 'a month in progress ends today' );
+		$this->assertSame( '2026-12-31', $december['lvc_to'], 'the whole month: rows stop at today, prev/next step by month' );
 		$this->assertSame( 'lvc-views', $december['page'] );
 		$back_args = $this->query_of( 'x?' . $december['lvc_back'] );
 		$this->assertSame( array( 'lvc_period' => 'month', 'lvc_from' => '2026-09', 'lvc_to' => '2026-12', 'orderby' => 'title' ), $back_args );
@@ -415,12 +415,18 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( array( '2026-05', '2026-08', 'monthly', $back ), array( $previous['lvc_from'], $previous['lvc_to'], $previous['lvc_view'], $previous['lvc_back'] ) );
 	}
 
+	public function test_the_default_daily_range_steps_by_whole_months(): void {
+		$daily = $this->request( array() )->period;
+		$this->assertSame( '1–30 Nov 2026', $daily->shift( -1 )->label(), 'board: Previous month 1–30 Nov' );
+		$this->assertSame( '1–31 Jan 2027', $daily->shift( 1 )->label() );
+	}
+
 	public function test_the_daily_range_uses_date_inputs_and_the_jump_is_the_default_range(): void {
 		$html = $this->page( array( 'lvc_from' => '2026-11-01', 'lvc_to' => '2026-11-15' ) );
 
 		$this->assertMatchesRegularExpression( '#<input id="lvc-lvc_from" type="date"[^>]*name="lvc_from" value="2026-11-01"#', $html );
 		$jump = $this->query_of( $this->hrefs( $html, 'This month' )[0] );
-		$this->assertSame( array( '2026-12-01', '2026-12-21' ), array( $jump['lvc_from'], $jump['lvc_to'] ) );
+		$this->assertSame( array( '2026-12-01', '2026-12-31' ), array( $jump['lvc_from'], $jump['lvc_to'] ) );
 	}
 
 	public function test_back_restores_the_exact_list_state(): void {

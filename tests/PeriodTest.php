@@ -125,6 +125,11 @@ final class PeriodTest extends WP_UnitTestCase {
 		$this->assertSame( 'Feb 2027', $shift( Unit::Month, '2027-01', '2027-01', 1 ) );
 		$this->assertSame( '2021–2023', $shift( Unit::Year, '2024', '2026', -1 ) );
 		$this->assertSame( '2027', $shift( Unit::Year, '2026', '2026', 1 ) );
+		// A Day range of whole months steps by whole months, so month lengths never make it drift.
+		$this->assertSame( '1–31 Dec 2026', $shift( Unit::Day, '2026-11-01', '2026-11-30', 1 ) );
+		$this->assertSame( '1–30 Nov 2026', $shift( Unit::Day, '2026-12-01', '2026-12-31', -1 ) );
+		$this->assertSame( '1–28 Feb 2027', $shift( Unit::Day, '2027-01-01', '2027-01-31', 1 ) );
+		$this->assertSame( $shift( Unit::Day, '2026-04-01', '2026-06-30', 1 ), self::parse( Unit::Day, '2026-07-01', '2026-09-30' )->label() );
 	}
 
 	public function test_shift_stops_at_the_supported_years(): void {
