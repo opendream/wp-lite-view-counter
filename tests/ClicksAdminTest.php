@@ -161,6 +161,32 @@ final class ClicksAdminTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'https://x.example/50%_done' ), $this->urls( array( 's' => "50%_", 'lvc_kind' => 'link' ) ) );
 	}
 
+	/** B4: the list shows decoded file names; searching a name as shown, or as typed with `%XX`, finds its row. */
+	public function test_B4_search_finds_encoded_urls_by_the_name_shown_or_typed(): void {
+		$thai  = self::UPLOADS . rawurlencode( 'รายงาน ประจำปี.pdf' );
+		$space = self::UPLOADS . 'my%20file.pdf';
+		$paren = self::UPLOADS . 'a%281%29.pdf';
+		$link  = 'https://news.example.com/%E0%B8%82%E0%B9%88%E0%B8%B2%E0%B8%A7/today';
+		$this->click( $thai, ClickKind::File, array( '2026-11-01' => 4 ) );
+		$this->click( $space, ClickKind::File, array( '2026-11-01' => 3 ) );
+		$this->click( $paren, ClickKind::File, array( '2026-11-01' => 2 ) );
+		$this->click( $link, ClickKind::Link, array( '2026-11-01' => 1 ) );
+
+		$found = array(
+			'รายงาน ประจำปี.pdf' => array( $thai ),
+			'รายงาน'             => array( $thai ),
+			'my file'            => array( $space ),
+			'my%20file'          => array( $space ),
+			'a(1).pdf'           => array( $paren ),
+			'ข่าว/today'         => array( $link ),
+			$thai                => array( $thai ),
+		);
+		foreach ( $found as $term => $want ) {
+			$this->assertSame( $want, $this->urls( array( 's' => $term ) ), $term );
+		}
+		$this->assertStringContainsString( 'value="my%20file"', $this->render_page( array( 's' => 'my%20file' ) ), 'the box keeps the term as typed' );
+	}
+
 	public function test_all_time_sorts_ascending_descending_with_a_target_tie_break(): void {
 		$this->fixture();
 		$this->click( 'https://tie-one.example/', ClickKind::Link, array( '2026-11-01' => 5 ) );

@@ -47,11 +47,29 @@ final class ClicksRequest {
 			'link'  => ClickKind::Link,
 			default => null,
 		};
-		$s      = null !== $text( 's' ) ? trim( sanitize_text_field( wp_unslash( (string) $text( 's' ) ) ) ) : '';
+		$s      = null !== $text( 's' ) ? self::search_term( wp_unslash( (string) $text( 's' ) ) ) : '';
 		$paged  = $text( 'paged' );
 		$paged  = null !== $paged && 1 === preg_match( '/^\d+$/', $paged ) ? max( 1, (int) $paged ) : 1;
 
 		return new self( $sort, $order, $kind, $s, $paged, $period );
+	}
+
+	/**
+	 * The `s` term as typed, `%` kept: `sanitize_text_field` would strip `%XX` octets, and stored URLs hold them.
+	 * Control characters become spaces, then the term is trimmed.
+	 */
+	private static function search_term( string $s ): string {
+		return trim( (string) preg_replace( '/[\x00-\x1F\x7F]+/', ' ', wp_check_invalid_utf8( $s ) ) );
+	}
+
+	/**
+	 * What `s` may match in a stored URL (I.clicks_admin): the term as typed, and each `/`-separated part
+	 * `rawurlencode`d as a stored URL holds it, so a decoded name such as `my file.pdf` finds `my%20file.pdf`.
+	 *
+	 * @return string[]
+	 */
+	public function search_forms(): array {
+		return array_values( array_unique( array( $this->search, implode( '/', array_map( 'rawurlencode', explode( '/', $this->search ) ) ) ) ) );
 	}
 
 	public function in_period(): bool {
@@ -130,7 +148,8 @@ final class ClicksPage {
 			$where[] = $this->db->prepare( 't.kind = %d', $request->kind->value );
 		}
 		if ( '' !== $request->search ) {
-			$where[] = $this->db->prepare( 't.url LIKE %s', '%' . $this->db->esc_like( $request->search ) . '%' );
+			$like    = array_map( fn ( string $form ): string => $this->db->prepare( 't.url LIKE %s', '%' . $this->db->esc_like( $form ) . '%' ), $request->search_forms() );
+			$where[] = '(' . implode( ' OR ', $like ) . ')';
 		}
 
 		return $sql . ( array() === $where ? '' : ' WHERE ' . implode( ' AND ', $where ) );
