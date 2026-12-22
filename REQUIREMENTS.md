@@ -199,7 +199,7 @@ Rejected:
 - Counting a download as a view of its attachment post. Links have no post, finding the attachment from a URL scans postmeta, and attachments would leak into post listings.
 - Redirect URLs that count on the server and then send the file. They would also count direct hits, but they change every link, run PHP for every download, and stop the web server or CDN from serving the file directly.
 
-Known limits: the plugin counts clicks, not finished downloads. It does not count someone who opens a file from a search engine, an email or a shared link.
+Known limits: the plugin counts clicks, not finished downloads. It does not count someone who opens a file from a search engine, an email or a shared link. It does not count links in a password-protected post. A download is credited to a post only when that post's content links the file; other downloads count under no post.
 
 ## Acceptance tests
 
