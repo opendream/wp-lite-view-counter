@@ -210,12 +210,10 @@ final class HistoryPage {
 
 	/** @param array{key: string, first: Day, last: Day} $row */
 	private function label( array $row, ?Day $start ): string {
-		$date = new \DateTimeImmutable( $row['first']->sql() . ' 00:00:00', new \DateTimeZone( 'UTC' ) );
-		$utc  = new \DateTimeZone( 'UTC' );
 		$text = match ( $this->request->period->unit ) {
-			Unit::Day   => (string) wp_date( 'D j M Y', $date->getTimestamp(), $utc ),
-			Unit::Month => (string) wp_date( 'F Y', $date->getTimestamp(), $utc ),
-			default     => $date->format( 'Y' ),
+			Unit::Day   => Period::day_label( $row['first'], 'D j M Y' ),
+			Unit::Month => Period::day_label( $row['first'], 'F Y' ),
+			default     => substr( $row['first']->sql(), 0, 4 ),
 		};
 		if ( Unit::Day === $this->request->period->unit ) {
 			return $text;
@@ -224,7 +222,7 @@ final class HistoryPage {
 			return $text . ' · ' . sprintf(
 				/* translators: %s: a day such as "21 Dec" */
 				__( 'from %s', 'wp-lite-view-counter' ),
-				(string) wp_date( 'j M', ( new \DateTimeImmutable( $start->sql() . ' 00:00:00', $utc ) )->getTimestamp(), $utc )
+				Period::day_label( $start, 'j M' )
 			);
 		}
 		if ( $row['last']->sql() > $this->today->sql() ) {
@@ -272,7 +270,7 @@ final class HistoryPage {
 			$last  = $end->sql() > $this->today->sql() ? $this->today : $end;
 			if ( $first->sql() <= $last->sql() && ( $first !== $period->start || $last !== $end ) ) {
 				$same = substr( $first->sql(), 0, 4 ) === substr( $last->sql(), 0, 4 );
-				$fmt  = static fn ( Day $d ): string => $same ? (string) wp_date( 'j M', ( new \DateTimeImmutable( $d->sql() . ' 00:00:00', new \DateTimeZone( 'UTC' ) ) )->getTimestamp(), new \DateTimeZone( 'UTC' ) ) : Period::day_label( $d );
+				$fmt  = static fn ( Day $d ): string => Period::day_label( $d, $same ? 'j M' : 'j M Y' );
 				$note = ' (' . $fmt( $first ) . ' – ' . $fmt( $last ) . ( $last !== $end ? ' ' . __( 'so far', 'wp-lite-view-counter' ) : '' ) . ')';
 			}
 		}

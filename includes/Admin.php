@@ -12,7 +12,7 @@ enum Sort: string {
 	case Date   = 'date';
 	case Period = 'period';
 
-	/** The WP_Query `orderby` value (V13 for Total). Period gets its ORDER BY from AdminPage::list_query, so `date` is only a placeholder. */
+	/** The WP_Query `orderby` value (V13 for Total). Period gets its ORDER BY from AdminPage::period_clauses, so `date` is only a placeholder. */
 	public function orderby(): string {
 		return match ( $this ) {
 			self::Total => Ordering::ORDERBY,
@@ -72,7 +72,7 @@ final class ViewsRequest {
 		$text = static fn ( string $key ): ?string => isset( $get[ $key ] ) && is_string( $get[ $key ] ) ? $get[ $key ] : null;
 
 		$period = Period::parse( Unit::tryFrom( (string) $text( self::PERIOD_PARAM ) ) ?? Unit::All, $text( self::FROM_PARAM ), $text( self::TO_PARAM ), $today );
-		$sort   = Sort::tryFrom( (string) $text( 'orderby' ) ) ?? ( Unit::All === $period->unit ? Sort::Total : Sort::Period );
+		$sort   = Sort::tryFrom( (string) $text( 'orderby' ) ) ?? self::default_sort( $period );
 		$sort   = Sort::Period === $sort && Unit::All === $period->unit ? Sort::Total : $sort;
 		$order = Order::tryFrom( (string) $text( 'order' ) ) ?? $sort->default_order();
 		$has   = Has::tryFrom( (string) $text( self::HAS_VAR ) ) ?? Has::All;
@@ -89,20 +89,34 @@ final class ViewsRequest {
 		return new self( $sort, $order, $has, $type, $month, $cat, $s, $paged, $period );
 	}
 
+	private static function default_sort( Period $period ): Sort {
+		return Unit::All === $period->unit ? Sort::Total : Sort::Period;
+	}
+
+	/** @return array<string, string> The period's URL arguments; none for All time. */
+	public static function period_args( Period $period ): array {
+		if ( Unit::All === $period->unit ) {
+			return array();
+		}
+		return array(
+			self::PERIOD_PARAM => $period->unit->value,
+			self::FROM_PARAM   => (string) $period->from_param(),
+			self::TO_PARAM     => (string) $period->to_param(),
+		);
+	}
+
 	/**
-	 * The request's non-default params as URL arguments (the list and hidden fields keep them across links), with overrides.
-	 * A null override drops the param.
+	 * The request's non-default params as URL arguments (the list and hidden fields keep them across links).
 	 *
-	 * @param array<string, ?string> $override
 	 * @return array<string, string>
 	 */
-	public function url_args( array $override = array() ): array {
+	public function url_args(): array {
+		return self::period_args( $this->period ) + $this->filter_args();
+	}
+
+	/** @return array<string, string> url_args() without the period: the views, type, month, category and search filters. */
+	public function filter_args(): array {
 		$args = array();
-		if ( Unit::All !== $this->period->unit ) {
-			$args[ self::PERIOD_PARAM ] = $this->period->unit->value;
-			$args[ self::FROM_PARAM ]   = (string) $this->period->from_param();
-			$args[ self::TO_PARAM ]     = (string) $this->period->to_param();
-		}
 		if ( Has::All !== $this->has ) {
 			$args[ self::HAS_VAR ] = $this->has->value;
 		}
@@ -118,7 +132,7 @@ final class ViewsRequest {
 		if ( '' !== $this->search ) {
 			$args['s'] = $this->search;
 		}
-		return array_filter( $override + $args, static fn ( ?string $v ): bool => null !== $v );
+		return $args;
 	}
 
 	/**
@@ -128,9 +142,8 @@ final class ViewsRequest {
 	 * @return array<string, string>
 	 */
 	public function back_args(): array {
-		$args    = $this->url_args();
-		$default = Unit::All === $this->period->unit ? Sort::Total : Sort::Period;
-		if ( $this->sort !== $default ) {
+		$args = $this->url_args();
+		if ( $this->sort !== self::default_sort( $this->period ) ) {
 			$args['orderby'] = $this->sort->value;
 		}
 		if ( $this->order !== $this->sort->default_order() ) {
@@ -379,7 +392,7 @@ final class AdminPage {
 		if ( Has::All !== $request->has ) {
 			$fields[ ViewsRequest::HAS_VAR ] = $request->has->value;
 		}
-		$fields += array_intersect_key( $request->url_args(), array_flip( array( ViewsRequest::PERIOD_PARAM, ViewsRequest::FROM_PARAM, ViewsRequest::TO_PARAM ) ) );
+		$fields += ViewsRequest::period_args( $request->period );
 		$html    = '';
 		foreach ( $fields + $more as $name => $value ) {
 			$html .= sprintf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );

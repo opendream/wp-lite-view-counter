@@ -42,7 +42,6 @@ final class PeriodBar {
 	}
 
 	public function render(): void {
-
 		echo '<div class="lvc-period-bar">';
 		if ( array() !== $this->units ) {
 			echo '<div class="lvc-units" role="group" aria-label="' . esc_attr__( 'Count views for', 'wp-lite-view-counter' ) . '">';

@@ -142,11 +142,11 @@ final class Period {
 		}
 	}
 
-	/** `j M Y` in the site language, for notes. */
-	public static function day_label( Day $day ): string {
+	/** The day in the site language, `j M Y` unless another `wp_date()` format is given. */
+	public static function day_label( Day $day, string $format = 'j M Y' ): string {
 		$date = new \DateTimeImmutable( $day->sql() . ' 00:00:00', new \DateTimeZone( 'UTC' ) );
 
-		return (string) wp_date( 'j M Y', $date->getTimestamp(), new \DateTimeZone( 'UTC' ) );
+		return (string) wp_date( $format, $date->getTimestamp(), new \DateTimeZone( 'UTC' ) );
 	}
 
 	private function date( Day $day ): \DateTimeImmutable {
