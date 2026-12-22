@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** The tabs of the per-post history (I.history). */
 enum HistoryView: string {
 	case Daily   = 'daily';
 	case Monthly = 'monthly';
@@ -27,6 +28,7 @@ enum HistoryView: string {
 	}
 }
 
+/** A validated History request (I.history, V24); `parse` returns null for anything but a published counted post. */
 final class HistoryRequest {
 
 	public const POST_PARAM = 'lvc_post';
@@ -94,6 +96,7 @@ final class HistoryRequest {
 	}
 }
 
+/** Reads the history of one post (I.history): `rows` is one primary-key SELECT, `start` the only `MIN(day)` (V30). */
 final class History {
 
 	private \wpdb $db;

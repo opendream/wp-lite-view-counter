@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** The range bar both admin pages use (I.admin, I.history). */
 final class PeriodBar {
 
 	public const CSS = '.lvc-period{margin:1em 0}.lvc-period-bar,.lvc-units,.lvc-range,.lvc-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.lvc-period-bar{gap:8px}.lvc-units{gap:0}.lvc-units .button{border-radius:0;margin-left:-1px}.lvc-units .button:first-child{border-radius:3px 0 0 3px;margin-left:0}.lvc-units .button:last-child{border-radius:0 3px 3px 0}.lvc-steps{gap:4px}.lvc-note{color:#50575e;margin:6px 0}.lvc-period .disabled{pointer-events:none;color:#a7aaad;border-color:#dcdcde}';

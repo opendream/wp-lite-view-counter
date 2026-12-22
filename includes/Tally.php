@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** The Redis hash field of one view bucket: `<post_id>:<YYYYMMDD>` (I.redis), or legacy `<post_id>`. */
 final class Field {
 
 	public static function encode( int $post_id, Day $day ): string {
@@ -25,6 +26,7 @@ final class Field {
 	}
 }
 
+/** View counts for one write: per post, per day and per month (V25, V26). */
 final class Tally {
 
 	/** @var array<int, int> */

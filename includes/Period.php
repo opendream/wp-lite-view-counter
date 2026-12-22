@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** The unit of a period choice (I.admin). */
 enum Unit: string {
 	case All   = 'all';
 	case Day   = 'day';
@@ -12,6 +13,7 @@ enum Unit: string {
 	case Year  = 'year';
 }
 
+/** A unit plus an inclusive day range, parsed once; the list (I.admin) and the history (I.history) use it. */
 final class Period {
 
 	private function __construct(

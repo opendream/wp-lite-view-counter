@@ -12,6 +12,7 @@ enum Sort: string {
 	case Date   = 'date';
 	case Period = 'period';
 
+	/** The WP_Query `orderby` value (V13 for Total). */
 	public function orderby(): string {
 		return match ( $this ) {
 			self::Total => Ordering::ORDERBY,
@@ -246,6 +247,8 @@ final class AdminPage {
 	}
 
 	/**
+	 * Period mode (V29): the period's views joined once, ordered with the V13 tie-break.
+	 *
 	 * @param array<string, string> $clauses
 	 * @return array<string, string>
 	 */
