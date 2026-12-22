@@ -210,7 +210,7 @@ final class AdminPage {
 		$this->db           = $db;
 		$this->schema       = $schema;
 		$this->config       = $config;
-		$this->period_views = new PeriodViews( $schema );
+		$this->period_views = PeriodViews::views( $schema );
 	}
 
 	/**

@@ -52,7 +52,7 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 	/** @return array{string, string} */
 	private function both_ways( int $post_id, Period $period ): array {
 		global $wpdb;
-		$sql   = ( new LVC\PeriodViews( LVC\schema() ) )->sql( $period );
+		$sql   = ( LVC\PeriodViews::views( LVC\schema() ) )->sql( $period );
 		$days  = LVC\schema()->days_table();
 		$brute = $wpdb->get_var( $wpdb->prepare( "SELECT COALESCE(SUM(views), 0) FROM `{$days}` WHERE post_id = %d AND `day` BETWEEN %s AND %s", $post_id, $period->start?->sql(), $period->end?->sql() ) );
 
