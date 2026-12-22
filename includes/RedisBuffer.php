@@ -6,7 +6,7 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id>:<YYYYMMDD> 1` (V8, V9).
+ * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id>:<YYYYMMDD> 1` (V8, V9), one click one HINCRBY on its click field (V32).
  *
  * Any failure (connect, AUTH, SELECT, a command returning false, a RedisException) makes `add()`
  * return false so the caller writes the view with `direct`; nothing is ever written before
@@ -41,16 +41,22 @@ final class RedisBuffer {
 	}
 
 	public function add( int $post_id, Day $day ): bool {
-		if ( $post_id <= 0 ) {
-			return false;
-		}
+		return $post_id > 0 && $this->increment( Field::encode( $post_id, $day ) );
+	}
+
+	/** One click is one `HINCRBY lvc:pending c:<post_id>:<YYYYMMDD>:<url> 1` (V32). */
+	public function add_click( Click $click ): bool {
+		return $click->post_id >= 0 && $this->increment( Field::encode_click( $click ) );
+	}
+
+	private function increment( string $field ): bool {
 		$redis = $this->connection();
 		if ( null === $redis ) {
 			return false;
 		}
 
 		try {
-			$result = $redis->hIncrBy( self::PENDING, Field::encode( $post_id, $day ), 1 );
+			$result = $redis->hIncrBy( self::PENDING, $field, 1 );
 		} catch ( \RedisException $e ) {
 			$this->fail( 'HINCRBY failed: ' . $e->getMessage(), true );
 			return false;
@@ -122,7 +128,7 @@ final class RedisBuffer {
 		$this->failed = true;
 		$this->reason = $reason;
 		if ( $log ) {
-			error_log( '[lvc] redis: ' . $reason . '; view written with direct' );
+			error_log( '[lvc] redis: ' . $reason . '; written with direct' );
 		}
 	}
 

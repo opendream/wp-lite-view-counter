@@ -10,7 +10,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * One run at a time under `lvc:flush_lock` (V10). A leftover `lvc:flushing` from a run that
  * stopped early is drained first, then `lvc:pending` is moved aside with RENAMENX and drained (V11).
- * Each batch of at most 500 fields is one transaction over counts, `_days` and `_months` (V26); a failed
+ * Each batch of at most 500 fields (view and click fields alike) is one transaction over counts, `_days`, `_months`,
+ * `_targets`, `_click_days` and `_click_months` (V26, V37); a failed
  * batch stops the run and leaves the rest for the next one (V12). A crash before the HDEL counts it twice (C10).
  */
 final class Flusher {
@@ -105,15 +106,18 @@ final class Flusher {
 			return false;
 		}
 
-		$valid = array();
-		$bad   = array();
+		$uploads    = UploadsDir::current();
+		$extensions = $this->config->download_extensions();
+		$valid      = array();
+		$bad        = array();
 		foreach ( $all as $field => $count ) {
 			// phpredis returns numeric fields as int keys; Redis wants strings back.
 			$field   = (string) $field;
 			$count   = (string) $count;
-			$decoded = Field::decode( $field );
-			if ( $decoded instanceof ViewField && ctype_digit( $count ) && (int) $count > 0 ) {
-				$valid[] = array( $field, $decoded->post_id, $decoded->day, (int) $count );
+			$decoded = ctype_digit( $count ) && (int) $count > 0 ? Field::decode( $field ) : null;
+			$item    = $decoded instanceof ClickField ? self::click( $decoded, $uploads, $extensions ) : $decoded;
+			if ( null !== $item ) {
+				$valid[] = array( $field, $item, (int) $count );
 			} else {
 				$bad[] = $field;
 			}
@@ -125,8 +129,12 @@ final class Flusher {
 
 		foreach ( array_chunk( $valid, self::BATCH ) as $batch ) {
 			$tally = new Tally();
-			foreach ( $batch as [ , $post_id, $day, $views ] ) {
-				$tally->add( $post_id, $day, $views );
+			foreach ( $batch as [ , $item, $n ] ) {
+				if ( $item instanceof Click ) {
+					$tally->add_click( $item, $n );
+				} else {
+					$tally->add( $item->post_id, $item->day, $n );
+				}
 			}
 			if ( ! $this->writer->write( $tally ) ) {
 				self::log( sprintf( 'batch of %d fields failed, rest left for the next run', count( $batch ) ) );
@@ -142,6 +150,16 @@ final class Flusher {
 			}
 		}
 		return true;
+	}
+
+	/**
+	 * A buffered click as a Click, without `is_file()`: the file may be gone, the click happened (V37).
+	 *
+	 * @param string[] $extensions
+	 */
+	private static function click( ClickField $field, UploadsDir $uploads, array $extensions ): ?Click {
+		$target = Target::from_stored( $field->url, $uploads, $extensions );
+		return null === $target ? null : new Click( $target, $field->post_id, $field->day );
 	}
 
 	private static function log( string $message ): void {

@@ -6,7 +6,7 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Writes one accepted view to the configured buffer (V8). With `redis` that is one HINCRBY and
+ * Writes one accepted view or click to the configured buffer (V8). With `redis` that is one HINCRBY and
  * no MySQL write; when Redis cannot take it, the view goes `direct` instead (V9).
  */
 final class Recorder {
@@ -35,6 +35,14 @@ final class Recorder {
 			return true;
 		}
 		return $this->direct->add( $post_id, $day );
+	}
+
+	/** The click carries its day, fixed when it happened (C21); same Redis-then-direct fallback as a view (V9). */
+	public function record_click( Click $click ): bool {
+		if ( 'redis' === $this->config->backend() && $this->redis->add_click( $click ) ) {
+			return true;
+		}
+		return $this->direct->add_click( $click );
 	}
 }
 
