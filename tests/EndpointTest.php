@@ -4,7 +4,11 @@ declare(strict_types=1);
 use LVC\Config;
 use LVC\Endpoint;
 
+require_once __DIR__ . '/support/IsolatesPluginTables.php';
+
 final class EndpointTest extends WP_UnitTestCase {
+
+	use IsolatesPluginTables;
 
 	private const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -15,6 +19,7 @@ final class EndpointTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->empty_plugin_tables();
 		$this->saved_server = $_SERVER;
 		add_filter( 'wp_rest_server_class', static fn (): string => Spy_REST_Server::class );
 		$GLOBALS['wp_rest_server'] = null;
@@ -27,6 +32,7 @@ final class EndpointTest extends WP_UnitTestCase {
 		$_SERVER                   = $this->saved_server;
 		$GLOBALS['wp_rest_server'] = null;
 		parent::tear_down();
+		$this->empty_plugin_tables();
 	}
 
 	private function views( int $post_id ): int {
@@ -138,7 +144,7 @@ final class EndpointTest extends WP_UnitTestCase {
 		$this->assertSame( 2, $this->views( $id ) );
 	}
 
-	public function test_accepted_view_is_one_write_to_the_counts_table_only(): void {
+	public function test_accepted_view_is_one_transaction_over_the_counts_tables_only(): void {
 		$id = self::factory()->post->create();
 		$this->post( self::factory()->post->create() ); // Warm per-request caches (column mode).
 		$meta = get_post_meta( $id ); // Publishing adds core meta (_pingme, _encloseme); the view must add none.
@@ -150,15 +156,18 @@ final class EndpointTest extends WP_UnitTestCase {
 			}
 			return $q;
 		};
+		$tables = array( LVC\schema()->table(), LVC\schema()->days_table(), LVC\schema()->months_table() );
 		add_filter( 'query', $spy );
 		$this->assertSame( 204, $this->post( $id )->get_status() );
 		remove_filter( 'query', $spy );
 
-		$this->assertCount( 1, $writes );
-		$this->assertStringContainsString( '`' . LVC\schema()->table() . '`', $writes[0] );
-		$this->assertStringNotContainsString( 'meta', $writes[0] );
-		$this->assertStringNotContainsString( 'options', $writes[0] );
-		$this->assertStringNotContainsString( self::BROWSER, $writes[0] );
+		$this->assertCount( 3, $writes, 'counts, days and months (V25)' );
+		foreach ( $writes as $i => $write ) {
+			$this->assertStringStartsWith( 'INSERT INTO `' . $tables[ $i ] . '` ', $write );
+			$this->assertStringNotContainsString( 'meta', $write );
+			$this->assertStringNotContainsString( 'options', $write );
+			$this->assertStringNotContainsString( self::BROWSER, $write );
+		}
 		$this->assertSame( $meta, get_post_meta( $id ) );
 	}
 

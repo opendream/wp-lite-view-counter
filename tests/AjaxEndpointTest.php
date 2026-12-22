@@ -5,6 +5,8 @@ use LVC\Beacon;
 use LVC\Config;
 use LVC\Endpoint;
 
+require_once __DIR__ . '/support/IsolatesPluginTables.php';
+
 /** Thrown by the test's wp_die handler so the handler stops like a real request does. */
 final class Lvc_Ajax_Died extends RuntimeException {
 	public function __construct( public readonly string $body, public readonly int $status ) {
@@ -14,6 +16,8 @@ final class Lvc_Ajax_Died extends RuntimeException {
 
 /** I.ajax: same answers as I.rest (V6, V7, V8), through admin-ajax hooks. */
 final class AjaxEndpointTest extends WP_UnitTestCase {
+
+	use IsolatesPluginTables;
 
 	private const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -25,6 +29,7 @@ final class AjaxEndpointTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->empty_plugin_tables();
 		$this->saved_server = $_SERVER;
 		$this->saved_get    = $_GET;
 		add_filter( 'wp_doing_ajax', '__return_true' );
@@ -42,6 +47,7 @@ final class AjaxEndpointTest extends WP_UnitTestCase {
 		$_SERVER = $this->saved_server;
 		$_GET    = $this->saved_get;
 		parent::tear_down();
+		$this->empty_plugin_tables();
 	}
 
 	private function views( int $post_id ): int {
@@ -136,7 +142,7 @@ final class AjaxEndpointTest extends WP_UnitTestCase {
 		);
 	}
 
-	public function test_accepted_view_is_one_write_to_the_counts_table_only(): void {
+	public function test_accepted_view_is_one_transaction_over_the_counts_tables_only(): void {
 		$id = self::factory()->post->create();
 		$this->call( (string) self::factory()->post->create() ); // Warm per-request caches.
 		$meta = get_post_meta( $id );
@@ -148,14 +154,19 @@ final class AjaxEndpointTest extends WP_UnitTestCase {
 			}
 			return $q;
 		};
+		$tables = array( LVC\schema()->table(), LVC\schema()->days_table(), LVC\schema()->months_table() );
 		add_filter( 'query', $spy );
 		$died = $this->call( (string) $id );
 		remove_filter( 'query', $spy );
 
 		$this->assertSame( 204, $died->status );
-		$this->assertCount( 1, $writes );
-		$this->assertStringContainsString( '`' . LVC\schema()->table() . '`', $writes[0] );
-		$this->assertStringNotContainsString( self::BROWSER, $writes[0] );
+		$this->assertCount( 3, $writes, 'counts, days and months (V25)' );
+		foreach ( $writes as $i => $write ) {
+			$this->assertStringStartsWith( 'INSERT INTO `' . $tables[ $i ] . '` ', $write );
+			$this->assertStringNotContainsString( 'meta', $write );
+			$this->assertStringNotContainsString( 'options', $write );
+			$this->assertStringNotContainsString( self::BROWSER, $write );
+		}
 		$this->assertSame( $meta, get_post_meta( $id ) );
 	}
 

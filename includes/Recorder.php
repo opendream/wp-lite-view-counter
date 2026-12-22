@@ -17,17 +17,24 @@ final class Recorder {
 
 	private Direct $direct;
 
-	public function __construct( Config $config, RedisBuffer $redis, Direct $direct ) {
+	/** @var \Closure(): Day */
+	private \Closure $today;
+
+	/** @param (\Closure(): Day)|null $today The view's day (C21); default today in the site timezone. Tests pin it. */
+	public function __construct( Config $config, RedisBuffer $redis, Direct $direct, ?\Closure $today = null ) {
 		$this->config = $config;
 		$this->redis  = $redis;
 		$this->direct = $direct;
+		$this->today  = $today ?? Day::today( ... );
 	}
 
+	/** The day is fixed here, when the view happens, not when it is flushed (C21). */
 	public function record( int $post_id ): bool {
-		if ( 'redis' === $this->config->backend() && $this->redis->add( $post_id ) ) {
+		$day = ( $this->today )();
+		if ( 'redis' === $this->config->backend() && $this->redis->add( $post_id, $day ) ) {
 			return true;
 		}
-		return $this->direct->add( $post_id );
+		return $this->direct->add( $post_id, $day );
 	}
 }
 

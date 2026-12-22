@@ -2,15 +2,22 @@
 declare(strict_types=1);
 
 use LVC\Config;
+use LVC\CountsWriter;
+use LVC\Day;
 use LVC\Flusher;
+use LVC\Recorder;
 use LVC\RedisBuffer;
 use LVC\Schema;
+
+require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
 /**
  * Runs against the real Redis container (db 15) and MySQL. Redis state outlives the
  * WordPress transaction rollback, so every key is cleared around each test.
  */
 final class FlushTest extends WP_UnitTestCase {
+
+	use IsolatesPluginTables;
 
 	private const PROBE = 'wptests_lvc_flush_probe';
 
@@ -27,6 +34,7 @@ final class FlushTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->empty_plugin_tables();
 		remove_filter( 'query', array( $this, '_create_temporary_tables' ) );
 		remove_filter( 'query', array( $this, '_drop_temporary_tables' ) );
 		$this->drop_probe();
@@ -55,11 +63,17 @@ final class FlushTest extends WP_UnitTestCase {
 		@unlink( $this->log_file );
 		parent::tear_down();
 		$this->drop_probe();
+		$this->empty_plugin_tables();
 	}
 
 	private function drop_probe(): void {
 		global $wpdb;
-		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`, `' . self::PROBE . '_days`, `' . self::PROBE . '_months`' );
+	}
+
+	/** The counts upsert of a batch (the days and months upserts of it use their own tables). */
+	private static function is_counts_upsert( string $q ): bool {
+		return str_starts_with( ltrim( $q ), 'INSERT INTO `' . LVC\schema()->table() . '` ' );
 	}
 
 	private static function host(): string {
@@ -79,7 +93,7 @@ final class FlushTest extends WP_UnitTestCase {
 	private static function flusher( ?Schema $schema = null, array $constants = array() ): Flusher {
 		global $wpdb;
 		$config = self::config( $constants );
-		return new Flusher( $config, new RedisBuffer( $config ), $wpdb, $schema ?? LVC\schema() );
+		return new Flusher( $config, new RedisBuffer( $config ), new CountsWriter( $wpdb, $schema ?? LVC\schema() ) );
 	}
 
 	/** @return array{initial_value: string, views: string, total: string}|null */
@@ -89,10 +103,10 @@ final class FlushTest extends WP_UnitTestCase {
 		return $wpdb->get_row( $wpdb->prepare( "SELECT initial_value, views, total FROM `{$table}` WHERE post_id = %d", $post_id ), ARRAY_A );
 	}
 
-	/** @param array<int, int> $counts */
+	/** @param array<int|string, int> $counts field → views; a bare post id is a legacy v1 field */
 	private function buffer( string $key, array $counts ): void {
-		foreach ( $counts as $post_id => $n ) {
-			$this->own->hIncrBy( $key, (string) $post_id, $n );
+		foreach ( $counts as $field => $n ) {
+			$this->own->hIncrBy( $key, (string) $field, $n );
 		}
 	}
 
@@ -101,7 +115,8 @@ final class FlushTest extends WP_UnitTestCase {
 	}
 
 	/**
-	 * Acceptance 3, V4, V5: counts move into `views`, leave Redis, `initial_value` is untouched.
+	 * Acceptance 3, V4, V5, V26: dated fields move into `views`, `_days` and `_months`, leave Redis,
+	 * and `initial_value` is untouched.
 	 *
 	 * @dataProvider modes
 	 */
@@ -118,13 +133,22 @@ final class FlushTest extends WP_UnitTestCase {
 			? "INSERT INTO `{$table}` (post_id, initial_value, views) VALUES (601, 40, 2)"
 			: "INSERT INTO `{$table}` (post_id, initial_value, views, total) VALUES (601, 40, 2, 42)";
 		$wpdb->query( $seed );
-		$this->buffer( RedisBuffer::PENDING, array( 601 => 3, 602 => 1 ) );
+		$this->buffer( RedisBuffer::PENDING, array( '601:20261130' => 1, '601:20261201' => 2, '602:20261201' => 1 ) );
 
 		$this->assertSame( array( 601 => 3, 602 => 1 ), self::flusher( $schema )->flush() );
 
 		$this->assertSame( array( 'initial_value' => '40', 'views' => '5', 'total' => '45' ), $this->row( 601, $table ) );
 		$this->assertSame( array( 'initial_value' => '0', 'views' => '1', 'total' => '1' ), $this->row( 602, $table ) );
 		$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}` WHERE total <> initial_value + views" ) );
+		$this->assertSame(
+			array( '601@2026-11-30=1', '601@2026-12-01=2', '602@2026-12-01=1' ),
+			$this->history( "{$table}_days", 'day' )
+		);
+		$this->assertSame(
+			array( '601@2026-11-01=1', '601@2026-12-01=2', '602@2026-12-01=1' ),
+			$this->history( "{$table}_months", 'month' )
+		);
+		$this->assert_history_sums_hold( $schema );
 		$this->assertSame( 0, $this->own->exists( self::KEYS ), 'pending, flushing and lock all gone' );
 		$this->assertSame( array( array( 601 => 3, 602 => 1 ) ), $this->flushed );
 		$this->assertSame( '', $this->log() );
@@ -135,6 +159,106 @@ final class FlushTest extends WP_UnitTestCase {
 			'generated total' => array( true ),
 			'fallback total'  => array( false ),
 		);
+	}
+
+	/** @return string[] `post@date=views` rows of a history table, in order */
+	private function history( string $table, string $column ): array {
+		global $wpdb;
+		$out = array();
+		foreach ( (array) $wpdb->get_results( "SELECT post_id, `{$column}` AS d, views FROM `{$table}` ORDER BY post_id, `{$column}`", ARRAY_A ) as $r ) {
+			$out[] = "{$r['post_id']}@{$r['d']}={$r['views']}";
+		}
+		return $out;
+	}
+
+	/** V26: a legacy `<post_id>` field (buffered by v1) adds to `views` only; its dated twin adds to all three. */
+	public function test_legacy_field_counts_toward_totals_only(): void {
+		$this->buffer( RedisBuffer::PENDING, array( 701 => 3, '701:20261222' => 2, 702 => 4 ) );
+
+		$this->assertSame( array( 701 => 5, 702 => 4 ), self::flusher()->flush() );
+
+		$this->assertSame( '5', $this->row( 701 )['views'] );
+		$this->assertSame( '4', $this->row( 702 )['views'] );
+		$this->assertSame( array( '701@2026-12-22=2' ), $this->history( LVC\schema()->days_table(), 'day' ) );
+		$this->assertSame( array( '701@2026-12-01=2' ), $this->history( LVC\schema()->months_table(), 'month' ) );
+		$this->assert_history_sums_hold( LVC\schema() );
+		$this->assertSame( array( array( 701 => 5, 702 => 4 ) ), $this->flushed );
+		$this->assertSame( '', $this->log() );
+	}
+
+	/** C21: the day was fixed when the view was recorded, however late the flush runs. */
+	public function test_day_comes_from_record_time_not_flush_time(): void {
+		$config   = self::config();
+		$old      = Day::from_key( '20250101' );
+		$recorder = new Recorder( $config, new RedisBuffer( $config ), LVC\direct(), static fn (): Day => $old );
+		$this->assertTrue( $recorder->record( 711 ) );
+		$this->assertTrue( $recorder->record( 711 ) );
+
+		$this->assertSame( array( 711 => 2 ), self::flusher()->flush() );
+
+		$this->assertSame( array( '711@2025-01-01=2' ), $this->history( LVC\schema()->days_table(), 'day' ) );
+		$this->assertSame( array( '711@2025-01-01=2' ), $this->history( LVC\schema()->months_table(), 'month' ) );
+		$this->assertNotSame( '2025-01-01', Day::today()->sql(), 'the flush ran on a later day' );
+	}
+
+	/** V12, V26, C10: a failing history upsert rolls the batch back in all three tables and keeps the fields in Redis. */
+	public function test_failed_history_write_leaves_no_partial_write_and_keeps_the_batch(): void {
+		$this->buffer( RedisBuffer::PENDING, array( '721:20261201' => 2, '722:20261202' => 1, 723 => 5 ) );
+		$break = static fn ( string $q ): string => str_starts_with( ltrim( $q ), 'INSERT INTO `' . LVC\schema()->days_table() . '` ' ) ? 'INSERT INTO lvc_no_such_table (x) VALUES (1)' : $q;
+		add_filter( 'query', $break );
+
+		ob_start();
+		$written = self::flusher()->flush();
+		$out     = ob_get_clean();
+		remove_filter( 'query', $break );
+
+		$this->assertSame( '', $out, 'no wpdb error HTML' );
+		$this->assertSame( array(), $written );
+		$this->assertSame( array(), $this->flushed, 'no action for a rolled-back batch' );
+		foreach ( array( 721, 722, 723 ) as $id ) {
+			$this->assertNull( $this->row( $id ), "counts untouched for {$id}" );
+		}
+		$this->assertSame( array(), $this->history( LVC\schema()->days_table(), 'day' ) );
+		$this->assertSame( array(), $this->history( LVC\schema()->months_table(), 'month' ) );
+		$this->assertSame( 3, (int) $this->own->hLen( Flusher::FLUSHING ), 'every field still buffered' );
+		$this->assertSame( 0, $this->own->exists( Flusher::LOCK ) );
+		$this->assertStringContainsString( '[lvc] write of 3 posts failed, rolled back', $this->log() );
+
+		// The next run writes everything, once.
+		$this->assertSame( array( 721 => 2, 722 => 1, 723 => 5 ), self::flusher()->flush() );
+		$this->assertSame( '2', $this->row( 721 )['views'] );
+		$this->assertSame( array( '721@2026-12-01=2', '722@2026-12-02=1' ), $this->history( LVC\schema()->days_table(), 'day' ) );
+		$this->assert_history_sums_hold( LVC\schema() );
+		$this->assertSame( 0, $this->own->exists( self::KEYS ) );
+	}
+
+	/** V27: several days, months and posts in one run, plus a second run over the same rows. */
+	public function test_history_sums_hold_across_months_and_runs(): void {
+		$this->buffer(
+			RedisBuffer::PENDING,
+			array(
+				'731:20261130' => 2,
+				'731:20261201' => 3,
+				'731:20261231' => 1,
+				'731:20270101' => 4,
+				'732:20261201' => 5,
+				732            => 9,
+			)
+		);
+		$this->assertSame( array( 731 => 10, 732 => 14 ), self::flusher()->flush() );
+
+		$this->buffer( RedisBuffer::PENDING, array( '731:20261201' => 2, '733:20270101' => 1 ) );
+		$this->assertSame( array( 731 => 2, 733 => 1 ), self::flusher()->flush() );
+
+		$this->assertSame(
+			array( '731@2026-11-30=2', '731@2026-12-01=5', '731@2026-12-31=1', '731@2027-01-01=4', '732@2026-12-01=5', '733@2027-01-01=1' ),
+			$this->history( LVC\schema()->days_table(), 'day' )
+		);
+		$this->assertSame(
+			array( '731@2026-11-01=2', '731@2026-12-01=6', '731@2027-01-01=4', '732@2026-12-01=5', '733@2027-01-01=1' ),
+			$this->history( LVC\schema()->months_table(), 'month' )
+		);
+		$this->assert_history_sums_hold( LVC\schema() );
 	}
 
 	/** V10: another run holds the lock → nothing moves, and that run's lock survives. */
@@ -156,7 +280,7 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->buffer( RedisBuffer::PENDING, array( 612 => 1 ) );
 		$seen = null;
 		$spy  = function ( string $q ) use ( &$seen ): string {
-			if ( str_contains( $q, 'VALUES(views)' ) ) {
+			if ( self::is_counts_upsert( $q ) ) {
 				$seen = $this->own->ttl( Flusher::LOCK );
 			}
 			return $q;
@@ -174,7 +298,7 @@ final class FlushTest extends WP_UnitTestCase {
 	public function test_release_keeps_a_newer_runs_lock(): void {
 		$this->buffer( RedisBuffer::PENDING, array( 613 => 1 ) );
 		$spy = function ( string $q ): string {
-			if ( str_contains( $q, 'VALUES(views)' ) ) {
+			if ( self::is_counts_upsert( $q ) ) {
 				$this->own->set( Flusher::LOCK, 'newer-run', array( 'ex' => 60 ) );
 			}
 			return $q;
@@ -193,7 +317,7 @@ final class FlushTest extends WP_UnitTestCase {
 
 		$order = array();
 		$spy   = static function ( string $q ) use ( &$order ): string {
-			if ( str_contains( $q, 'VALUES(views)' ) ) {
+			if ( self::is_counts_upsert( $q ) ) {
 				$order[] = $q;
 			}
 			return $q;
@@ -217,9 +341,9 @@ final class FlushTest extends WP_UnitTestCase {
 		$recorder = new RedisBuffer( self::config() );
 		$hit      = false;
 		$spy      = static function ( string $q ) use ( &$hit, $recorder ): string {
-			if ( ! $hit && str_contains( $q, 'VALUES(views)' ) ) {
+			if ( ! $hit && self::is_counts_upsert( $q ) ) {
 				$hit = true;
-				$recorder->add( 631 );
+				$recorder->add( 631, Day::from_key( '20261222' ) );
 			}
 			return $q;
 		};
@@ -227,12 +351,13 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->assertSame( array( 631 => 1 ), self::flusher()->flush() );
 		remove_filter( 'query', $spy );
 
-		$this->assertSame( '1', $this->own->hGet( RedisBuffer::PENDING, '631' ) );
+		$this->assertSame( '1', $this->own->hGet( RedisBuffer::PENDING, '631:20261222' ) );
 		$this->assertSame( array( 631 => 1 ), self::flusher()->flush() );
 		$this->assertSame( '2', $this->row( 631 )['views'] );
+		$this->assertSame( array( '631@2026-12-22=1' ), $this->history( LVC\schema()->days_table(), 'day' ) );
 	}
 
-	/** V12: 1,200 posts → three statements of at most 500 posts. */
+	/** V12: 1,200 fields → three transactions of at most 500 fields. */
 	public function test_batches_of_500(): void {
 		$counts = array();
 		for ( $id = 10001; $id <= 11200; $id++ ) {
@@ -240,11 +365,13 @@ final class FlushTest extends WP_UnitTestCase {
 		}
 		$this->buffer( RedisBuffer::PENDING, $counts );
 
-		$sizes = array();
-		$spy   = static function ( string $q ) use ( &$sizes ): string {
-			if ( str_contains( $q, 'VALUES(views)' ) ) {
+		$sizes   = array();
+		$commits = 0;
+		$spy     = static function ( string $q ) use ( &$sizes, &$commits ): string {
+			if ( self::is_counts_upsert( $q ) ) {
 				$sizes[] = substr_count( $q, '),(' ) + 1;
 			}
+			$commits += (int) ( 'COMMIT' === $q );
 			return $q;
 		};
 		add_filter( 'query', $spy );
@@ -252,6 +379,7 @@ final class FlushTest extends WP_UnitTestCase {
 		remove_filter( 'query', $spy );
 
 		$this->assertSame( array( 500, 500, 200 ), $sizes );
+		$this->assertSame( 3, $commits, 'one transaction per batch (V26)' );
 		ksort( $written );
 		$this->assertSame( $counts, $written, 'post ids kept through batching' );
 		$this->assertSame( (string) $counts[11200], $this->row( 11200 )['views'] );
@@ -268,7 +396,7 @@ final class FlushTest extends WP_UnitTestCase {
 
 		$n     = 0;
 		$break = static function ( string $q ) use ( &$n ): string {
-			if ( str_contains( $q, 'VALUES(views)' ) && 2 === ++$n ) {
+			if ( self::is_counts_upsert( $q ) && 2 === ++$n ) {
 				return 'INSERT INTO lvc_no_such_table (x) VALUES (1)';
 			}
 			return $q;
@@ -289,7 +417,8 @@ final class FlushTest extends WP_UnitTestCase {
 			$this->assertFalse( $this->own->hExists( Flusher::FLUSHING, (string) $id ), "batch 1 post {$id} removed" );
 			$this->assertSame( '1', $this->row( $id )['views'] );
 		}
-		$this->assertStringContainsString( '[lvc] flush: upsert of 500 posts failed', $this->log() );
+		$this->assertStringContainsString( '[lvc] write of 500 posts failed, rolled back', $this->log() );
+		$this->assertStringContainsString( '[lvc] flush: batch of 500 fields failed, rest left for the next run', $this->log() );
 
 		$again = (int) array_key_first( $written );
 		$this->own->hIncrBy( RedisBuffer::PENDING, (string) $again, 1 );
@@ -321,12 +450,19 @@ final class FlushTest extends WP_UnitTestCase {
 		$this->own->hSet( RedisBuffer::PENDING, 'abc', '3' );
 		$this->own->hSet( RedisBuffer::PENDING, '641', '-2' );
 		$this->own->hSet( RedisBuffer::PENDING, '642', '2' );
+		$this->own->hSet( RedisBuffer::PENDING, '643:20261340', '1' );
+		$this->own->hSet( RedisBuffer::PENDING, '644:2026-12-22', '1' );
+		$this->own->hSet( RedisBuffer::PENDING, '645:20261222:1', '1' );
+		$this->own->hSet( RedisBuffer::PENDING, '646:20261222', '2' );
 
-		$this->assertSame( array( 642 => 2 ), self::flusher()->flush() );
+		$this->assertSame( array( 642 => 2, 646 => 2 ), self::flusher()->flush() );
 
-		$this->assertNull( $this->row( 641 ) );
+		foreach ( array( 641, 643, 644, 645 ) as $id ) {
+			$this->assertNull( $this->row( $id ) );
+		}
+		$this->assertSame( array( '646@2026-12-22=2' ), $this->history( LVC\schema()->days_table(), 'day' ) );
 		$this->assertSame( 0, $this->own->exists( self::KEYS ) );
-		$this->assertStringContainsString( 'dropped malformed fields: abc, 641', $this->log() );
+		$this->assertStringContainsString( 'dropped malformed fields: abc, 641, 643:20261340, 644:2026-12-22, 645:20261222:1', $this->log() );
 	}
 
 	public function test_no_flush_when_redis_is_unusable_or_backend_direct(): void {
@@ -350,7 +486,7 @@ final class FlushTest extends WP_UnitTestCase {
 		};
 		global $wpdb;
 		$config  = self::config();
-		$flusher = new Flusher( $config, new RedisBuffer( $config, static fn (): Redis => $throwing ), $wpdb, LVC\schema() );
+		$flusher = new Flusher( $config, new RedisBuffer( $config, static fn (): Redis => $throwing ), new CountsWriter( $wpdb, LVC\schema() ) );
 
 		$this->assertSame( array(), $flusher->flush() );
 

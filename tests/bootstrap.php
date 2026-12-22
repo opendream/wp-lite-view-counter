@@ -20,5 +20,8 @@ tests_add_filter(
 
 require $lvc_tests_dir . '/includes/bootstrap.php';
 
-// The counts table outlives test runs; start every run from an empty one.
-$GLOBALS['wpdb']->query( 'TRUNCATE TABLE `' . LVC\schema()->table() . '`' );
+// The plugin tables outlive test runs; start every run from empty ones.
+foreach ( array( LVC\schema()->table(), LVC\schema()->days_table(), LVC\schema()->months_table() ) as $lvc_table ) {
+	$GLOBALS['wpdb']->query( "TRUNCATE TABLE `{$lvc_table}`" );
+}
+unset( $lvc_table );

@@ -2,15 +2,23 @@
 declare(strict_types=1);
 
 use LVC\Config;
+use LVC\Day;
 use LVC\Endpoint;
 use LVC\Recorder;
 use LVC\RedisBuffer;
+
+require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
 /**
  * Runs against the real Redis container. Config is built from a lookup, never from constants,
  * so the shared `config()` stays `direct` for the rest of the suite.
  */
 final class RedisBufferTest extends WP_UnitTestCase {
+
+	use IsolatesPluginTables;
+
+	/** The pinned day of every recorded view (C21). */
+	private const DAY = '20261222';
 
 	private const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 
@@ -24,6 +32,7 @@ final class RedisBufferTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->empty_plugin_tables();
 		$this->own   = self::client( 15 );
 		$this->cache = self::client( 0 );
 		$this->own->del( RedisBuffer::PENDING );
@@ -39,6 +48,7 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		ini_set( 'error_log', $this->old_log );
 		@unlink( $this->log_file );
 		parent::tear_down();
+		$this->empty_plugin_tables();
 	}
 
 	private static function host(): string {
@@ -61,8 +71,17 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		return new Config( static fn ( string $name ): mixed => $constants[ $name ] ?? null, true );
 	}
 
-	private static function recorder( Config $config, RedisBuffer $buffer ): Recorder {
-		return new Recorder( $config, $buffer, LVC\direct() );
+	private static function day( string $key = self::DAY ): Day {
+		return Day::from_key( $key ) ?? throw new LogicException( "bad day {$key}" );
+	}
+
+	private static function recorder( Config $config, RedisBuffer $buffer, string $day = self::DAY ): Recorder {
+		return new Recorder( $config, $buffer, LVC\direct(), static fn (): Day => self::day( $day ) );
+	}
+
+	private function day_views( int $post_id, string $table ): ?string {
+		global $wpdb;
+		return $wpdb->get_var( $wpdb->prepare( "SELECT views FROM `{$table}` WHERE post_id = %d", $post_id ) );
 	}
 
 	private function mysql_views( int $post_id ): ?string {
@@ -70,8 +89,8 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		return $wpdb->get_var( $wpdb->prepare( 'SELECT views FROM `' . LVC\schema()->table() . '` WHERE post_id = %d', $post_id ) );
 	}
 
-	private function pending( int $post_id ): mixed {
-		return $this->own->hGet( RedisBuffer::PENDING, (string) $post_id );
+	private function pending( int $post_id, string $day = self::DAY ): mixed {
+		return $this->own->hGet( RedisBuffer::PENDING, "{$post_id}:{$day}" );
 	}
 
 	private function hincrby_calls(): int {
@@ -105,6 +124,7 @@ final class RedisBufferTest extends WP_UnitTestCase {
 
 		$this->assertSame( $calls + 1, $this->hincrby_calls(), 'exactly one buffer write' );
 		$this->assertSame( '1', $this->pending( 501 ) );
+		$this->assertSame( array( '501:' . self::DAY ), $this->own->hKeys( RedisBuffer::PENDING ), 'one field: post and day' );
 		$this->assertSame( array(), $writes, 'no MySQL write with the redis backend (V8)' );
 		$this->assertNull( $this->mysql_views( 501 ) );
 		$this->assertSame( array(), $this->lvc_keys_in_db0() );
@@ -114,11 +134,21 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
 	}
 
+	/** C21: with no pinned clock the day is today in the site timezone, taken when the view is recorded. */
+	public function test_recorder_defaults_to_the_site_timezone_day(): void {
+		$config   = self::config();
+		$recorder = new Recorder( $config, new RedisBuffer( $config ), LVC\direct() );
+
+		$this->assertTrue( $recorder->record( 520 ) );
+
+		$this->assertSame( array( '520:' . Day::today()->key() ), $this->own->hKeys( RedisBuffer::PENDING ) );
+	}
+
 	/** Acceptance 4: object caches run FLUSHDB on their own db; counts live elsewhere. */
 	public function test_counts_survive_flushdb_on_object_cache_db(): void {
 		$buffer = new RedisBuffer( self::config() );
-		$this->assertTrue( $buffer->add( 502 ) );
-		$this->assertTrue( $buffer->add( 502 ) );
+		$this->assertTrue( $buffer->add( 502, self::day() ) );
+		$this->assertTrue( $buffer->add( 502, self::day() ) );
 
 		$this->assertTrue( $this->cache->flushDB() );
 
@@ -129,9 +159,9 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		$other = self::client( 14 );
 		$other->del( RedisBuffer::PENDING );
 
-		$this->assertTrue( ( new RedisBuffer( self::config( array( 'LVC_REDIS_DB' => 14 ) ) ) )->add( 503 ) );
+		$this->assertTrue( ( new RedisBuffer( self::config( array( 'LVC_REDIS_DB' => 14 ) ) ) )->add( 503, self::day() ) );
 
-		$this->assertSame( '1', $other->hGet( RedisBuffer::PENDING, '503' ) );
+		$this->assertSame( '1', $other->hGet( RedisBuffer::PENDING, '503:' . self::DAY ) );
 		$this->assertFalse( $this->pending( 503 ) );
 		$other->del( RedisBuffer::PENDING );
 		$other->close();
@@ -160,6 +190,8 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		$this->assertTrue( $ok );
 		$this->assertSame( '', $out, 'nothing printed' );
 		$this->assertSame( '1', $this->mysql_views( 510 ), 'view written direct' );
+		$this->assertSame( '1', $this->day_views( 510, LVC\schema()->days_table() ), 'with its day (V25)' );
+		$this->assertSame( '1', $this->day_views( 510, LVC\schema()->months_table() ), 'and its month (V25)' );
 		$this->assertSame( $db0_size, $this->cache->dbSize(), 'db 0 unchanged' );
 		$this->assertSame( array(), $this->lvc_keys_in_db0() );
 		if ( 'wrong type' !== $case ) {
@@ -188,7 +220,7 @@ final class RedisBufferTest extends WP_UnitTestCase {
 	public function test_select_failure_reason_names_the_db(): void {
 		$buffer = new RedisBuffer( self::config( array( 'LVC_REDIS_DB' => 99 ) ) );
 
-		$this->assertFalse( $buffer->add( 511 ) );
+		$this->assertFalse( $buffer->add( 511, self::day() ) );
 		$this->assertStringContainsString( 'SELECT 99', (string) $buffer->reason() );
 	}
 
@@ -221,8 +253,8 @@ final class RedisBufferTest extends WP_UnitTestCase {
 			}
 		);
 
-		$this->assertFalse( $buffer->add( 513 ) );
-		$this->assertFalse( $buffer->add( 513 ) );
+		$this->assertFalse( $buffer->add( 513, self::day() ) );
+		$this->assertFalse( $buffer->add( 513, self::day() ) );
 		$this->assertSame( 1, $made );
 	}
 
