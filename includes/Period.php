@@ -58,12 +58,12 @@ final class Period {
 		}
 		$s = $this->date( $this->start );
 		$e = $this->date( $this->end );
-		if ( Unit::Day === $this->unit ) {
+		if ( Unit::Day === $this->unit && ! ( '01' === $s->format( 'd' ) && $e->format( 't' ) === $e->format( 'd' ) ) ) {
 			$days  = (int) $s->diff( $e )->days + 1;
 			$start = $s->modify( sprintf( '%+d days', $dir * $days ) );
 			$end   = $e->modify( sprintf( '%+d days', $dir * $days ) );
 		} else {
-			$step   = Unit::Month === $this->unit ? 1 : 12;
+			$step   = Unit::Year === $this->unit ? 12 : 1;
 			$months = ( (int) $e->format( 'Y' ) - (int) $s->format( 'Y' ) ) * 12 + (int) $e->format( 'n' ) - (int) $s->format( 'n' ) + 1;
 			$by     = sprintf( '%+d months', $dir * intdiv( $months, $step ) * $step );
 			$start  = $s->modify( $by );

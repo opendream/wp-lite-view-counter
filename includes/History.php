@@ -87,12 +87,12 @@ final class HistoryRequest {
 		return new self( $post, $view, $period, $capped, ViewsRequest::parse( $list, $counted_types, $today ) );
 	}
 
-	/** Daily: this month so far. Monthly: this year. Yearly: the history start year through this year. */
+	/** Daily: this calendar month (rows stop at today). Monthly: this year. Yearly: the history start year through this year. */
 	public static function default_period( HistoryView $view, Day $today, \Closure $history_start ): Period {
 		$year = substr( $today->sql(), 0, 4 );
 
 		return match ( $view ) {
-			HistoryView::Daily   => Period::parse( Unit::Day, $today->month_sql(), $today->sql(), $today ),
+			HistoryView::Daily   => Period::parse( Unit::Day, $today->month_sql(), gmdate( 'Y-m-t', (int) strtotime( $today->month_sql() . ' UTC' ) ), $today ),
 			HistoryView::Monthly => Period::parse( Unit::Month, "{$year}-01", "{$year}-12", $today ),
 			HistoryView::Yearly  => Period::parse( Unit::Year, substr( ( $history_start() ?? $today )->sql(), 0, 4 ), $year, $today ),
 		};
