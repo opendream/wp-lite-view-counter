@@ -48,8 +48,8 @@ final class ViewsRequest {
 	public const HAS_VAR      = 'lvc_has';
 	public const TYPE_PARAM   = 'lvc_type';
 	public const PERIOD_PARAM = 'lvc_period';
-	public const FROM_PARAM   = 'lvc_from';
-	public const TO_PARAM     = 'lvc_to';
+	public const BACK_PARAM   = 'lvc_back';
+	private const MAX_BACK   = 1000;
 
 	public function __construct(
 		public readonly Sort $sort,
@@ -70,7 +70,7 @@ final class ViewsRequest {
 	public static function parse( array $get, array $counted_types, Day $today ): self {
 		$text = static fn ( string $key ): ?string => isset( $get[ $key ] ) && is_string( $get[ $key ] ) ? $get[ $key ] : null;
 
-		$period = Period::parse( Unit::tryFrom( (string) $text( self::PERIOD_PARAM ) ) ?? Unit::All, $text( self::FROM_PARAM ), $text( self::TO_PARAM ), $today );
+		$period = Period::parse( Unit::tryFrom( (string) $text( self::PERIOD_PARAM ) ) ?? Unit::All, $text( Period::FROM_PARAM ), $text( Period::TO_PARAM ), $today );
 		$sort   = Sort::tryFrom( (string) $text( 'orderby' ) ) ?? self::default_sort( $period );
 		$sort   = Sort::Period === $sort && Unit::All === $period->unit ? Sort::Total : $sort;
 		$order = Order::tryFrom( (string) $text( 'order' ) ) ?? $sort->default_order();
@@ -92,21 +92,13 @@ final class ViewsRequest {
 		return Unit::All === $period->unit ? Sort::Total : Sort::Period;
 	}
 
-	/** @return array<string, string> */
+	/**
+	 * The list period as URL arguments: the unit and its range.
+	 *
+	 * @return array<string, string>
+	 */
 	public static function period_args( Period $period ): array {
-		if ( Unit::All === $period->unit ) {
-			return array();
-		}
-		return array(
-			self::PERIOD_PARAM => $period->unit->value,
-			self::FROM_PARAM   => (string) $period->from_param(),
-			self::TO_PARAM     => (string) $period->to_param(),
-		);
-	}
-
-	/** @return array<string, string> */
-	public function url_args(): array {
-		return self::period_args( $this->period ) + $this->filter_args();
+		return Unit::All === $period->unit ? array() : array( self::PERIOD_PARAM => $period->unit->value ) + $period->args();
 	}
 
 	/** @return array<string, string> */
@@ -132,7 +124,7 @@ final class ViewsRequest {
 
 	/** @return array<string, string> */
 	public function back_args(): array {
-		$args = $this->url_args();
+		$args = self::period_args( $this->period ) + $this->filter_args();
 		if ( $this->sort !== self::default_sort( $this->period ) ) {
 			$args['orderby'] = $this->sort->value;
 		}
@@ -144,6 +136,23 @@ final class ViewsRequest {
 		}
 
 		return $args;
+	}
+
+	/** The `lvc_back` value that returns to this list state (I.history); empty for the defaults. */
+	public function back_param(): string {
+		return http_build_query( $this->back_args() );
+	}
+
+	/**
+	 * The list state held in an `lvc_back` value. Anything invalid gets its default (V24).
+	 *
+	 * @param string[] $counted_types
+	 */
+	public static function from_back( ?string $back, array $counted_types, Day $today ): self {
+		parse_str( null !== $back && strlen( $back ) <= self::MAX_BACK ? $back : '', $list );
+
+		// parse_str() output is unslashed; parse() expects slashed request data.
+		return self::parse( wp_slash( $list ), $counted_types, $today );
 	}
 
 	/**
@@ -202,6 +211,15 @@ final class AdminPage {
 		$this->schema       = $schema;
 		$this->config       = $config;
 		$this->period_views = new PeriodViews( $schema );
+	}
+
+	/**
+	 * A URL of this page. add_query_arg() does not encode values, so each is encoded here.
+	 *
+	 * @param array<string, string> $args
+	 */
+	public static function url( array $args ): string {
+		return add_query_arg( array_map( 'rawurlencode', array( 'page' => self::SLUG ) + $args ), admin_url( 'index.php' ) );
 	}
 
 	/** `admin_menu` action. False when the user lacks the capability. */
@@ -361,7 +379,7 @@ final class AdminPage {
 		$table->display();
 		echo '</form>';
 		$table->period_footer();
-		echo '<form method="get" id="' . esc_attr( ViewsTable::PAGE_FORM ) . '">' . $this->hidden_fields( $request, array_filter( array( ViewsRequest::TYPE_PARAM => $request->type, 'm' => $request->month > 0 ? (string) $request->month : null, 'cat' => $request->cat > 0 ? (string) $request->cat : null, 's' => '' === $request->search ? null : $request->search ) ) ) . '</form></div>';
+		echo '<form method="get" id="' . esc_attr( ViewsTable::PAGE_FORM ) . '">' . $this->hidden_fields( $request, $request->filter_args() ) . '</form></div>';
 	}
 
 	/**

@@ -104,7 +104,7 @@ final class HistoryPage {
 			$this->today,
 			$start,
 			$this->link_args() + array( HistoryRequest::VIEW_PARAM => $request->view->value ),
-			static fn ( Period $p ): array => array( ViewsRequest::FROM_PARAM => (string) $p->from_param(), ViewsRequest::TO_PARAM => (string) $p->to_param() ),
+			static fn ( Period $p ): array => $p->args(),
 			function () use ( $start, $post ): int {
 				$year = $this->today->year();
 				$year = min( $year, (int) substr( $post->post_date, 0, 4 ) ?: $year );
@@ -237,7 +237,7 @@ final class HistoryPage {
 		}
 
 		return array(
-			PeriodBar::url( $this->link_args() + array( HistoryRequest::VIEW_PARAM => $view->value, ViewsRequest::FROM_PARAM => (string) $period->from_param(), ViewsRequest::TO_PARAM => (string) $period->to_param() ) ),
+			AdminPage::url( $this->link_args() + array( HistoryRequest::VIEW_PARAM => $view->value ) + $period->args() ),
 			$word . ', ' . $period->label(),
 		);
 	}
@@ -273,20 +273,15 @@ final class HistoryPage {
 
 	/** @return array<string, string> */
 	private function link_args(): array {
-		$args = array( 'page' => AdminPage::SLUG, HistoryRequest::POST_PARAM => (string) $this->request->post->ID );
-		$back = $this->request->back_query();
-		if ( '' !== $back ) {
-			$args[ HistoryRequest::BACK_PARAM ] = $back;
-		}
-
-		return $args;
+		return array( 'page' => AdminPage::SLUG, HistoryRequest::POST_PARAM => (string) $this->request->post->ID )
+			+ array_filter( array( ViewsRequest::BACK_PARAM => $this->request->back->back_param() ) );
 	}
 
 	private function tab_url( HistoryView $view ): string {
-		return PeriodBar::url( $this->link_args() + array( HistoryRequest::VIEW_PARAM => $view->value ) );
+		return AdminPage::url( $this->link_args() + array( HistoryRequest::VIEW_PARAM => $view->value ) );
 	}
 
 	private function list_url(): string {
-		return PeriodBar::url( array( 'page' => AdminPage::SLUG ) + $this->request->back->back_args() );
+		return AdminPage::url( $this->request->back->back_args() );
 	}
 }
