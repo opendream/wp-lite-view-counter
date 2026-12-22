@@ -40,14 +40,16 @@ final class ClickEndpoint {
 		if ( strlen( $u ) > self::MAX_URL || 1 !== preg_match( '/^(0|[1-9]\d{0,18})$/', $p ) ) {
 			return 404;
 		}
-		$post_id = (int) $p;
-		$target  = Target::parse( $u, UploadsDir::current(), (string) wp_parse_url( home_url(), PHP_URL_HOST ), $this->config->download_extensions() );
+		$post_id    = (int) $p;
+		$uploads    = UploadsDir::current();
+		$extensions = $this->config->download_extensions();
+		$target     = Target::parse( $u, $uploads, (string) wp_parse_url( home_url(), PHP_URL_HOST ), $extensions );
 		if ( null === $target ) {
 			return 404;
 		}
 
 		if ( ClickKind::Link === $target->kind ) {
-			if ( ! $this->views->is_countable( $post_id ) || ! $this->content_links_to( $post_id, $target->url ) ) {
+			if ( ! $this->views->is_countable( $post_id ) || ! $this->content_links_to( $post_id, $target, $uploads, $extensions ) ) {
 				return 404;
 			}
 		} elseif ( ! $this->views->is_countable( $post_id ) ) {
@@ -58,64 +60,29 @@ final class ClickEndpoint {
 		return 204;
 	}
 
-	/** True when the raw `post_content` of the post holds an outbound `<a href>` that, as a browser serialises it and normalised (C27), equals `$url`. */
-	private function content_links_to( int $post_id, string $url ): bool {
+	/**
+	 * True when the raw `post_content` of the post holds an `<a href>` that, resolved against the permalink as a
+	 * browser does (V42), names `$target` (V34).
+	 *
+	 * @param string[] $extensions
+	 */
+	private function content_links_to( int $post_id, Target $target, UploadsDir $uploads, array $extensions ): bool {
 		$post = get_post( $post_id );
 		if ( ! $post instanceof \WP_Post || ! str_contains( $post->post_content, '<' ) ) {
+			return false;
+		}
+		$base = BrowserUrl::parse( (string) get_permalink( $post ) );
+		if ( null === $base ) {
 			return false;
 		}
 		$html = new \WP_HTML_Tag_Processor( $post->post_content );
 		while ( $html->next_tag( 'a' ) ) {
 			$href = $html->get_attribute( 'href' ); // Entity-decoded, as the browser sees it.
-			if ( ! is_string( $href ) ) {
-				continue;
-			}
-			$serialised = self::browser_href( $href );
-			if ( null !== $serialised && Target::normalise( $serialised, ClickKind::Link ) === $url ) {
+			if ( is_string( $href ) && $target->is_named_by( $href, $base, $uploads, $extensions ) ) {
 				return true;
 			}
 		}
 		return false;
-	}
-
-	/**
-	 * What `a.href` would read for an absolute http(s) content href: surrounding whitespace and tabs/newlines
-	 * dropped, every byte outside printable ASCII and every space percent-encoded with upper-case hex, a
-	 * non-ASCII host converted to punycode. Null for a relative or non-http(s) href (not an outbound link), and
-	 * for a non-ASCII host when `idn_to_ascii` is missing or rejects it: that href never matches, so such a link
-	 * is not counted (C25).
-	 */
-	public static function browser_href( string $href ): ?string {
-		$href = str_replace( array( "\t", "\n", "\r" ), '', trim( $href, " \t\n\r\f\0\x0B" ) );
-		if ( 1 !== preg_match( '#^(https?)://([^/?\\#]*)(.*)$#is', $href, $m ) || '' === $m[2] ) {
-			return null;
-		}
-		$at       = strrpos( $m[2], '@' );
-		$userinfo = false === $at ? '' : substr( $m[2], 0, $at + 1 );
-		$hostport = false === $at ? $m[2] : substr( $m[2], $at + 1 );
-		if ( 1 === preg_match( '/[^\x00-\x7F]/', $hostport ) ) {
-			$colon = strrpos( $hostport, ':' );
-			$port  = false !== $colon && ! str_contains( substr( $hostport, $colon ), ']' ) ? substr( $hostport, $colon ) : '';
-			$name  = '' === $port ? $hostport : substr( $hostport, 0, -strlen( $port ) );
-			if ( ! function_exists( 'idn_to_ascii' ) ) {
-				return null;
-			}
-			$ascii = idn_to_ascii( $name, IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46 );
-			if ( ! is_string( $ascii ) || '' === $ascii ) {
-				return null;
-			}
-			$hostport = $ascii . $port;
-		}
-
-		return strtolower( $m[1] ) . '://' . self::encode( $userinfo ) . $hostport . self::encode( $m[3] );
-	}
-
-	private static function encode( string $s ): string {
-		return (string) preg_replace_callback(
-			'/[\x00-\x20\x7F-\xFF]/',
-			static fn ( array $b ): string => '%' . strtoupper( bin2hex( $b[0] ) ),
-			$s
-		);
 	}
 
 	/** `rest_api_init`. */

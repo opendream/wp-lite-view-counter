@@ -1,8 +1,6 @@
 <?php
 declare(strict_types=1);
 
-use LVC\ClickEndpoint;
-
 require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
 /** T24: the click endpoint over REST (I.clicks_rest): V7, V32, V33, V34, V41. */
@@ -190,11 +188,61 @@ final class ClickEndpointTest extends WP_UnitTestCase {
 		$this->assertSame( 204, $this->click( 'https://' . idn_to_ascii( 'ตัวอย่าง.example.com', IDNA_NONTRANSITIONAL_TO_ASCII, INTL_IDNA_VARIANT_UTS46 ) . '/a', $id )->get_status() );
 	}
 
-	public function test_browser_href_conversion(): void {
-		$this->assertNull( ClickEndpoint::browser_href( '/relative' ) );
-		$this->assertNull( ClickEndpoint::browser_href( 'ftp://example.com/a' ) );
-		$this->assertSame( 'https://x.com/a%20b', ClickEndpoint::browser_href( "  HTTPS://x.com/a b\n" ) );
-		$this->assertSame( 'http://x.com/%E0%B8%81', ClickEndpoint::browser_href( "http://x.com/\u{0E01}" ) );
+	/** B2: every spelling of one real file is one target, stored as its canonical URL (C27). */
+	public function test_B2_one_real_file_is_one_target(): void {
+		$counted = array(
+			'canonical'      => self::UPLOADS . '/2026/12/a.pdf',
+			'https'          => 'https://example.org/wp-content/uploads/2026/12/a.pdf',
+			'default port'   => 'http://example.org:80/wp-content/uploads/2026/12/a.pdf',
+			'https port 443' => 'https://example.org:443/wp-content/uploads/2026/12/a.pdf',
+			'pct letter'     => self::UPLOADS . '/2026/12/%61.pdf',
+			'pct dot ext'    => self::UPLOADS . '/2026/12/%61%2e%70df',
+			'pct upper dot'  => self::UPLOADS . '/2026/12/a%2Epdf',
+			'pct slash'      => self::UPLOADS . '/2026%2F12%2Fa.pdf',
+			'pct digit'      => self::UPLOADS . '/%32026/12/a.pdf',
+		);
+		$rejected = array(
+			'port 1'         => 'http://example.org:1/wp-content/uploads/2026/12/a.pdf',
+			'port 65535'     => 'http://example.org:65535/wp-content/uploads/2026/12/a.pdf',
+			'userinfo'       => 'http://x1@example.org/wp-content/uploads/2026/12/a.pdf',
+			'user and pass'  => 'http://any-text:pw@example.org/wp-content/uploads/2026/12/a.pdf',
+		);
+		foreach ( $counted as $name => $u ) {
+			$this->assertSame( 204, $this->click( $u )->get_status(), $name );
+		}
+		foreach ( $rejected as $name => $u ) {
+			$this->assertSame( 404, $this->click( $u )->get_status(), $name );
+		}
+		for ( $i = 0; $i < 20; $i++ ) {
+			$this->click( "http://u{$i}@example.org/wp-content/uploads/2026/12/a.pdf" );
+		}
+
+		$this->assertSame( array( array( '1', $this->pdf(), 0, count( $counted ) ) ), $this->rows() );
+	}
+
+	/** B3: a real click sends what the browser reads from `a.href` for the content href (V42), and it counts. */
+	public function test_B3_real_clicks_on_content_links_count(): void {
+		$cases = array(
+			'bare host'         => array( 'https://example.com', 'https://example.com/' ),
+			'bare host + query' => array( 'https://example.com?x=1', 'https://example.com/?x=1' ),
+			'protocol-relative' => array( '//example.com/x', 'http://example.com/x' ),
+			'default port'      => array( 'https://example.com:443/a', 'https://example.com/a' ),
+			'dot segment'       => array( 'https://example.com/a/../b', 'https://example.com/b' ),
+			'quote in path'     => array( 'https://example.com/a"b', 'https://example.com/a%22b' ),
+			'apostrophe query'  => array( "https://example.com/a?q='x'", 'https://example.com/a?q=%27x%27' ),
+			'braces in path'    => array( 'https://example.com/{x}', 'https://example.com/%7Bx%7D' ),
+		);
+		$want = array();
+		foreach ( $cases as $name => [ $href, $a_href ] ) {
+			$id = $this->post_with( '<p><a href="' . esc_attr( $href ) . '">x</a></p>' );
+			$this->assertSame( 204, $this->click( $a_href, $id )->get_status(), $name );
+			$want[] = array( '2', $a_href, $id, 1 );
+		}
+
+		$rows = $this->rows();
+		sort( $want );
+		sort( $rows );
+		$this->assertSame( $want, $rows, 'stored as the browser sends it' );
 	}
 
 	/** @dataProvider bots */

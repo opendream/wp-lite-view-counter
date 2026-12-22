@@ -30,7 +30,12 @@ final class UploadsDir {
 
 /**
  * A validated click target. Only the factories make one, so a Target in hand is countable:
- * `parse()` for a click that just happened (C24, V33), `stored()` for a buffered click at flush time.
+ * `parse()` for a click that just happened (C24, V33), `named()` for a URL a theme asks about (I.clicks_read),
+ * `stored()` for a buffered click at flush time.
+ *
+ * The URL is in its one stored form (C27): a file is its canonical URL under the uploads base, a link is its
+ * browser serialisation (V42). Both are printable ASCII by construction, so no stored URL can fail a flush
+ * batch on charset (V12).
  */
 final class Target {
 
@@ -48,104 +53,103 @@ final class Target {
 	}
 
 	/**
-	 * C27, the one normalisation: scheme and host lower-cased, fragment dropped; a file also drops the query.
-	 * Null when it is not an absolute `scheme://host…` URL, exceeds 2048 bytes or holds a byte outside printable
-	 * ASCII (0x21–0x7E), so no stored URL can fail a flush batch on charset (V12). Idempotent.
-	 */
-	public static function normalise( string $url, ClickKind $kind ): ?string {
-		if ( 1 !== preg_match( '#^([A-Za-z][A-Za-z0-9+.-]*)://([^/?\#]*)([^\#]*)#', $url, $m ) || '' === $m[2] ) {
-			return null;
-		}
-		$at        = strrpos( $m[2], '@' );
-		$authority = false === $at ? strtolower( $m[2] ) : substr( $m[2], 0, $at + 1 ) . strtolower( substr( $m[2], $at + 1 ) );
-		$rest      = $m[3];
-		if ( ClickKind::File === $kind ) {
-			$rest = explode( '?', $rest, 2 )[0];
-		}
-		$out = strtolower( $m[1] ) . '://' . $authority . $rest;
-
-		return strlen( $out ) > self::MAX_URL || 1 === preg_match( '/[^\x21-\x7E]/', $out ) ? null : $out;
-	}
-
-	/**
-	 * A click from the browser. File: same host as the uploads base URL, path under it, no `.`, `..` or empty
+	 * A click from the browser. File: the uploads base host and port, path under it, no `.`, `..` or empty
 	 * segment, extension allowed, `is_file()` under the uploads directory, no DB query (V33). Link: http(s) to
 	 * a host other than the home host. The link-in-post-content rule (V34) is the endpoint's.
 	 *
 	 * @param string[] $extensions Lower-case, no dot.
 	 */
 	public static function parse( string $href, UploadsDir $uploads, string $home_host, array $extensions ): ?self {
-		return self::file( $href, $uploads, $extensions ) ?? self::link( $href, $home_host );
+		$url = BrowserUrl::parse( $href );
+		if ( null === $url ) {
+			return null;
+		}
+		$file = self::file( $url, $uploads, $extensions );
+		if ( null !== $file && '' !== $uploads->basedir && is_file( rtrim( $uploads->basedir, '/' ) . '/' . $file[1] ) ) {
+			return $file[0];
+		}
+		return strtolower( $url->host ) === strtolower( $home_host ) ? null : self::of( ClickKind::Link, $url->href() );
+	}
+
+	/**
+	 * The one target a URL names (I.clicks_read): a file under the uploads base with an allowed extension, whether
+	 * or not it still exists, else a link.
+	 *
+	 * @param string[] $extensions
+	 */
+	public static function named( string $href, UploadsDir $uploads, array $extensions ): ?self {
+		$url = BrowserUrl::parse( $href );
+		return null === $url ? null : ( self::file( $url, $uploads, $extensions )[0] ?? self::of( ClickKind::Link, $url->href() ) );
 	}
 
 	/**
 	 * A click read back from the buffer, whose kind was decided when it was recorded (the field prefix, I.redis).
-	 * Only checks that the URL is already normalised for that kind (C27). No uploads dir, no extension list, no
+	 * Only checks that the URL is already in its stored form (C27). No uploads dir, no extension list, no
 	 * `is_file()`: the file may be gone by now, the click happened (V37).
 	 */
 	public static function stored( ClickKind $kind, string $url ): ?self {
-		return self::normalise( $url, $kind ) === $url && self::is_http( $url ) ? new self( $kind, $url ) : null;
-	}
-
-	/** @param string[] $extensions */
-	private static function file( string $href, UploadsDir $uploads, array $extensions ): ?self {
-		$url = self::normalise( $href, ClickKind::File );
-		if ( null === $url || ! self::is_http( $url ) ) {
+		$parsed = BrowserUrl::parse( $url );
+		if ( null === $parsed || $parsed->href() !== $url ) {
 			return null;
 		}
-		$relative = self::file_path( $url, $uploads, $extensions );
-		if ( false === $relative || '' === $uploads->basedir || ! is_file( rtrim( $uploads->basedir, '/' ) . '/' . $relative ) ) {
-			return null;
-		}
-		return new self( ClickKind::File, $url );
-	}
-
-	private static function link( string $href, string $home_host ): ?self {
-		$url = self::normalise( $href, ClickKind::Link );
-		if ( null === $url || ! self::is_http( $url ) ) {
-			return null;
-		}
-		$host = self::host( $url );
-		return null === $host || $host === strtolower( $home_host ) ? null : new self( ClickKind::Link, $url );
+		return ClickKind::File === $kind && ( null !== $parsed->query || '' !== $parsed->userinfo ) ? null : self::of( $kind, $url );
 	}
 
 	/**
-	 * The path of $url below the uploads folder, decoded; false when $url is not an allowed file path there.
+	 * True when a content href, resolved against the post permalink (V42), names this target in its stored form:
+	 * the same canonical file URL, or the same link (V34).
 	 *
 	 * @param string[] $extensions
-	 * @return string|false
 	 */
-	private static function file_path( string $url, UploadsDir $uploads, array $extensions ): string|false {
-		$base = self::normalise( $uploads->baseurl, ClickKind::File );
-		if ( null === $base || self::host( $url ) !== self::host( $base ) ) {
+	public function is_named_by( string $href, BrowserUrl $base, UploadsDir $uploads, array $extensions ): bool {
+		$url = BrowserUrl::parse( $href, $base );
+		if ( null === $url ) {
 			return false;
 		}
-		$prefix = rtrim( (string) wp_parse_url( $base, PHP_URL_PATH ), '/' ) . '/';
-		$path   = (string) wp_parse_url( $url, PHP_URL_PATH );
-		if ( ! str_starts_with( $path, $prefix ) ) {
-			return false;
+		$stored = ClickKind::File === $this->kind ? ( self::file( $url, $uploads, $extensions )[0] ?? null )?->url : $url->href();
+		return $stored === $this->url;
+	}
+
+	/**
+	 * The canonical file URL (C27) and the decoded path below the uploads folder; null when `$url` is not an
+	 * allowed file path there. Canonical: the base URL's scheme, host and port, its path, then each segment of the
+	 * relative path decoded and `rawurlencode`d, so every spelling of one file is one target. Userinfo, or a port
+	 * other than the base port, is not the file.
+	 *
+	 * @param string[] $extensions
+	 * @return array{0: self, 1: string}|null
+	 */
+	private static function file( BrowserUrl $url, UploadsDir $uploads, array $extensions ): ?array {
+		$base = BrowserUrl::parse( $uploads->baseurl );
+		if ( null === $base || '' !== $url->userinfo || $url->host !== $base->host || $url->port !== $base->port ) {
+			return null;
+		}
+		$prefix = rtrim( $base->path(), '/' ) . '/';
+		if ( ! str_starts_with( $url->path(), $prefix ) ) {
+			return null;
 		}
 
-		$relative = rawurldecode( substr( $path, strlen( $prefix ) ) );
+		$relative = rawurldecode( substr( $url->path(), strlen( $prefix ) ) );
 		if ( '' === $relative || str_contains( $relative, "\0" ) || str_contains( $relative, '\\' ) ) {
-			return false;
+			return null;
 		}
-		foreach ( explode( '/', $relative ) as $segment ) {
+		$segments = explode( '/', $relative );
+		foreach ( $segments as $segment ) {
 			if ( '' === $segment || '.' === $segment || '..' === $segment ) {
-				return false;
+				return null;
 			}
 		}
 		$extension = strtolower( pathinfo( $relative, PATHINFO_EXTENSION ) );
-		return '' !== $extension && in_array( $extension, $extensions, true ) ? $relative : false;
+		if ( '' === $extension || ! in_array( $extension, $extensions, true ) ) {
+			return null;
+		}
+		$target = self::of( ClickKind::File, $base->origin() . $prefix . implode( '/', array_map( 'rawurlencode', $segments ) ) );
+
+		return null === $target ? null : array( $target, $relative );
 	}
 
-	private static function is_http( string $url ): bool {
-		return 1 === preg_match( '#^https?://#', $url );
-	}
-
-	private static function host( string $url ): ?string {
-		$host = wp_parse_url( $url, PHP_URL_HOST );
-		return is_string( $host ) && '' !== $host ? strtolower( $host ) : null;
+	private static function of( ClickKind $kind, string $url ): ?self {
+		return strlen( $url ) > self::MAX_URL ? null : new self( $kind, $url );
 	}
 }
 
