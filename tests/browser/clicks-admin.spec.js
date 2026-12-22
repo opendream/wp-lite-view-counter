@@ -60,7 +60,8 @@ test( 'Downloads & links page: sort, kind filter, period range, screenshot', asy
 	await expect( page ).toHaveURL( /lvc_kind=link/ );
 	await page.fill( '#lvc-search', targets.tag );
 	await page.locator( 'p.search-box input[type=submit]' ).click();
-	expect( await names() ).toEqual( [ targets.low, targets.top ] );
+	// A kind link keeps the period only, like the View counts filter links: the sort is back to clicks, most first.
+	expect( await names() ).toEqual( [ targets.top, targets.low ] );
 
 	await page.goto( `/wp-admin/index.php?page=lvc-clicks&lvc_period=day&lvc_from=2026-11-30&lvc_to=2026-12-01&s=${ encodeURIComponent( targets.tag ) }` );
 	await expect( page.locator( 'th#period' ) ).toContainText( '30 Nov – 1 Dec 2026' );
