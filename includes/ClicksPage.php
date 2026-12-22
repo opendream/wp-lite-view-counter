@@ -63,13 +63,22 @@ final class ClicksRequest {
 	}
 
 	/**
-	 * What `s` may match in a stored URL (I.clicks_admin): the term as typed, and each `/`-separated part
-	 * `rawurlencode`d as a stored URL holds it, so a decoded name such as `my file.pdf` finds `my%20file.pdf`.
+	 * What `s` may match in a stored URL (I.clicks_admin): the term as typed; each `/`-separated part
+	 * `rawurlencode`d as a file URL holds it, so `my file.pdf` finds `my%20file.pdf`; and only spaces, controls and
+	 * non-ASCII bytes encoded as a link path holds them (V42), so `สยาม_(x)` finds `%E0%B8%AA..._(x)`.
 	 *
 	 * @return string[]
 	 */
 	public function search_forms(): array {
-		return array_values( array_unique( array( $this->search, implode( '/', array_map( 'rawurlencode', explode( '/', $this->search ) ) ) ) ) );
+		return array_values(
+			array_unique(
+				array(
+					$this->search,
+					implode( '/', array_map( 'rawurlencode', explode( '/', $this->search ) ) ),
+					(string) preg_replace_callback( '/[\x00-\x20\x7F-\xFF]/', static fn ( array $b ): string => '%' . strtoupper( bin2hex( $b[0] ) ), $this->search ),
+				)
+			)
+		);
 	}
 
 	public function in_period(): bool {

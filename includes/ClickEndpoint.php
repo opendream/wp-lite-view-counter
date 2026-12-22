@@ -67,7 +67,8 @@ final class ClickEndpoint {
 
 	/**
 	 * True when the raw `post_content` holds an `<a href>` that, resolved against the permalink as a browser does
-	 * (V42), names `$target` (V34).
+	 * (V42), names `$target` (V34). An href that takes only the origin resolves against `home_url()`, the origin
+	 * of every permalink; the permalink, which may read terms, is built only for a path-relative href (V33).
 	 *
 	 * @param string[] $extensions
 	 */
@@ -75,14 +76,25 @@ final class ClickEndpoint {
 		if ( ! str_contains( $post->post_content, '<' ) ) {
 			return false;
 		}
-		$base = BrowserUrl::parse( (string) get_permalink( $post ) );
-		if ( null === $base ) {
+		$home = BrowserUrl::parse( home_url( '/' ) );
+		if ( null === $home ) {
 			return false;
 		}
-		$html = new \WP_HTML_Tag_Processor( $post->post_content );
+		$permalink = false; // False until built; null when it does not parse.
+		$html      = new \WP_HTML_Tag_Processor( $post->post_content );
 		while ( $html->next_tag( 'a' ) ) {
 			$href = $html->get_attribute( 'href' ); // Entity-decoded, as the browser sees it.
-			if ( is_string( $href ) && $target->is_named_by( $href, $base, $uploads, $extensions ) ) {
+			if ( ! is_string( $href ) ) {
+				continue;
+			}
+			$base = $home;
+			if ( $home->lends_path_to( $href ) ) {
+				if ( false === $permalink ) {
+					$permalink = BrowserUrl::parse( (string) get_permalink( $post ) );
+				}
+				$base = $permalink;
+			}
+			if ( null !== $base && $target->is_named_by( $href, $base, $uploads, $extensions ) ) {
 				return true;
 			}
 		}

@@ -24,6 +24,7 @@ final class BrowserUrl {
 	private const PATH_SET     = '/[\x00-\x20\x7F-\xFF"#<>?^`{}|]/';
 	private const QUERY_SET    = '/[\x00-\x20\x7F-\xFF"#<>\']/';
 	private const USERINFO_SET = '/[\x00-\x20\x7F-\xFF"#<>?^`{}|\/:;=@\[\\\\\]]/';
+	private const SCHEME       = '/^([A-Za-z][A-Za-z0-9+.\-]*):/';
 	private const FORBIDDEN    = '/[\x00-\x20\x7F#%\/:<>?@\[\\\\\]^|]/';
 
 	/** @param string[] $path Segments, already percent-encoded; the path is `/` + them joined by `/`. */
@@ -39,8 +40,8 @@ final class BrowserUrl {
 
 	/** Null when `$href` is not an http(s) URL, alone or resolved against `$base`. */
 	public static function parse( string $href, ?self $base = null ): ?self {
-		$href = str_replace( array( "\t", "\n", "\r" ), '', trim( $href, "\x00..\x20" ) );
-		if ( 1 === preg_match( '/^([A-Za-z][A-Za-z0-9+.\-]*):/', $href, $m ) ) {
+		$href = self::clean( $href );
+		if ( 1 === preg_match( self::SCHEME, $href, $m ) ) {
 			$scheme = strtolower( $m[1] );
 			$rest   = substr( $href, strlen( $m[0] ) );
 			if ( ! isset( self::DEFAULT_PORT[ $scheme ] ) ) {
@@ -52,6 +53,23 @@ final class BrowserUrl {
 			return self::relative( $rest, $base );
 		}
 		return null === $base ? null : self::relative( $href, $base );
+	}
+
+	/**
+	 * True when `$href` resolved against this URL takes this URL's path or query, as `a.pdf`, `../x`, `?q`, `#x`
+	 * and `http:x` against an `http` URL do. False when only the scheme, userinfo, host and port could count:
+	 * an absolute, protocol-relative or root-relative href, or one that does not parse.
+	 */
+	public function lends_path_to( string $href ): bool {
+		$href = self::clean( $href );
+		if ( 1 === preg_match( self::SCHEME, $href, $m ) ) {
+			if ( strtolower( $m[1] ) !== $this->scheme ) {
+				return false;
+			}
+			$href = substr( $href, strlen( $m[0] ) );
+		}
+		$first = $href[0] ?? '';
+		return '/' !== $first && '\\' !== $first;
 	}
 
 	/** The URL without its fragment. */
@@ -285,6 +303,11 @@ final class BrowserUrl {
 		}
 
 		return '[' . implode( ':', array_slice( $hex, 0, $start ) ) . '::' . implode( ':', array_slice( $hex, $start + $len ) ) . ']';
+	}
+
+	/** Leading and trailing C0 controls and spaces trimmed, tabs and newlines removed, as the URL parser does first. */
+	private static function clean( string $href ): string {
+		return str_replace( array( "\t", "\n", "\r" ), '', trim( $href, "\x00..\x20" ) );
 	}
 
 	private static function encode( string $s, string $set ): string {
