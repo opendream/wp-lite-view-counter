@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** Plugin removal (I.uninstall): keeps counts and history unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20, V22). */
 final class Uninstaller {
 
 	public const REDIS_KEYS = array( RedisBuffer::PENDING, Flusher::FLUSHING, Flusher::LOCK );

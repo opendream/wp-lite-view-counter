@@ -10,6 +10,8 @@ defined( 'ABSPATH' ) || exit;
  *
  * One run at a time under `lvc:flush_lock` (V10). A leftover `lvc:flushing` from a run that
  * stopped early is drained first, then `lvc:pending` is moved aside with RENAMENX and drained (V11).
+ * Each batch of at most 500 fields is one transaction over counts, `_days` and `_months` (V26); a failed
+ * batch stops the run and leaves the rest for the next one (V12). A crash before the HDEL counts it twice (C10).
  */
 final class Flusher {
 

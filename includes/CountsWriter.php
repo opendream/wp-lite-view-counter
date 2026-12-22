@@ -5,7 +5,10 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** InnoDB assumed; on MyISAM the statements still run but are not atomic. */
+/**
+ * The only code that writes view counts: counts, `_days` and `_months` in one transaction (V25, V26, V27, V5).
+ * InnoDB assumed; on MyISAM the statements still run but are not atomic.
+ */
 final class CountsWriter {
 
 	private \wpdb $db;
@@ -50,7 +53,11 @@ final class CountsWriter {
 		return $sql;
 	}
 
-	/** @param array<int, int> $per_post */
+	/**
+	 * One statement for all posts (C8).
+	 *
+	 * @param array<int, int> $per_post
+	 */
 	private function counts_sql( array $per_post ): string {
 		$table     = $this->schema->table();
 		$generated = $this->schema->total_is_generated();

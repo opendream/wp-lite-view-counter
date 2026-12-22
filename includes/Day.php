@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** A calendar day in the site timezone (C21): the one place that formats a day for Redis and SQL. */
 final class Day {
 
 	private function __construct( private string $ymd ) {

@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** The per-post history page (I.history): reads through History only (V30), writes nothing (V24). */
 final class HistoryPage {
 
 	private const CSS = '.lvc-hist-head{margin:0 0 4px}.lvc-hist-meta{margin:4px 0;color:#50575e}.lvc-hist-total{margin:8px 0 12px;font-size:14px}.lvc-hist-total strong{font-size:20px;font-weight:600}.lvc-hist-tabs{margin:12px 0 0}.lvc-history{max-width:640px;margin-top:12px}.lvc-history th[scope=row]{width:38%;font-weight:400}.lvc-history td{vertical-align:middle}.lvc-bar{display:flex;align-items:center;gap:12px}.lvc-num{flex:0 0 56px;text-align:right;font-variant-numeric:tabular-nums}.lvc-track{flex:1 1 auto;display:flex;align-items:center;height:6px}.lvc-track span{display:block;height:6px;background:#2271b1;border-radius:1px}.lvc-nohistory th,.lvc-nohistory td,.lvc-muted{color:#646970}.lvc-muted{font-style:italic}.lvc-sum{margin:12px 0 4px}';

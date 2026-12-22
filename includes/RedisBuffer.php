@@ -6,6 +6,8 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
+ * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id>:<YYYYMMDD> 1` (V8, V9).
+ *
  * Any failure (connect, AUTH, SELECT, a command returning false, a RedisException) makes `add()`
  * return false so the caller writes the view with `direct`; nothing is ever written before
  * SELECT succeeds, so counts never land in db 0. The connection is plain `connect()`, not

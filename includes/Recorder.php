@@ -28,6 +28,7 @@ final class Recorder {
 		$this->today  = $today ?? Day::today( ... );
 	}
 
+	/** The day is fixed here, when the view happens, not when it is flushed (C21). */
 	public function record( int $post_id ): bool {
 		$day = ( $this->today )();
 		if ( 'redis' === $this->config->backend() && $this->redis->add( $post_id, $day ) ) {

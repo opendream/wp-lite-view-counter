@@ -6,6 +6,9 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
+ * Creates the counts table and the two history tables `_days` and `_months` (C7), and records
+ * the install marker (I.schema, V15).
+ *
  * `total` is a stored generated column where the server supports it; otherwise a
  * plain indexed column that every writer must keep equal to `initial_value + views` (V5).
  */

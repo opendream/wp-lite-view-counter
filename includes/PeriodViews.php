@@ -5,6 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
+/** Period views per post for the View counts list (V29): whole months from `_months`, partial-month edges from `_days`. */
 final class PeriodViews {
 
 	private Schema $schema;
