@@ -107,9 +107,7 @@ final class ViewsTable extends \WP_List_Table {
 		$keep    = ViewsRequest::period_args( $this->request->period );
 		$views   = array();
 		foreach ( $labels as $key => $label ) {
-			$url          = Has::All->value === $key
-				? add_query_arg( array( 'page' => AdminPage::SLUG ) + $keep, admin_url( 'index.php' ) )
-				: add_query_arg( array( 'page' => AdminPage::SLUG, ViewsRequest::HAS_VAR => $key ) + $keep, admin_url( 'index.php' ) );
+			$url          = AdminPage::url( Has::All->value === $key ? $keep : array( ViewsRequest::HAS_VAR => $key ) + $keep );
 			$current      = $this->request->has->value === $key ? ' class="current" aria-current="page"' : '';
 			$views[ $key ] = sprintf( '<a href="%s"%s>%s <span class="count">(%s)</span></a>', esc_url( $url ), $current, esc_html( $label ), esc_html( number_format_i18n( $counts[ $key ] ) ) );
 		}
@@ -137,7 +135,7 @@ final class ViewsTable extends \WP_List_Table {
 			Unit::Year->value  => __( 'Year', 'wp-lite-view-counter' ),
 		) as $value => $label ) {
 			$args           = Unit::All->value === $value ? $base : $base + array( ViewsRequest::PERIOD_PARAM => $value );
-			$units[ $label ] = array( PeriodBar::url( $args ), $period->unit->value === $value );
+			$units[ $label ] = array( AdminPage::url( $args ), $period->unit->value === $value );
 		}
 		$jump = array(
 			Unit::Day->value   => __( 'Today', 'wp-lite-view-counter' ),
@@ -309,16 +307,10 @@ final class ViewsTable extends \WP_List_Table {
 		}
 		$actions['view'] = sprintf( '<a href="%s">%s</a>', esc_url( (string) get_permalink( $item ) ), esc_html__( 'View', 'wp-lite-view-counter' ) );
 		$tab             = HistoryView::for_unit( $this->request->period->unit );
-		$history         = array( 'page' => AdminPage::SLUG, HistoryRequest::POST_PARAM => (string) $item->ID, HistoryRequest::VIEW_PARAM => $tab->value );
-		if ( $this->in_period() ) {
-			$history[ ViewsRequest::FROM_PARAM ] = (string) $this->request->period->from_param();
-			$history[ ViewsRequest::TO_PARAM ]   = (string) $this->request->period->to_param();
-		}
-		$back = http_build_query( $this->request->back_args() );
-		if ( '' !== $back ) {
-			$history[ HistoryRequest::BACK_PARAM ] = $back;
-		}
-		$actions['history'] = sprintf( '<a href="%s">%s</a>', esc_url( PeriodBar::url( $history ) ), esc_html__( 'History', 'wp-lite-view-counter' ) );
+		$history         = array( HistoryRequest::POST_PARAM => (string) $item->ID, HistoryRequest::VIEW_PARAM => $tab->value )
+			+ $this->request->period->args()
+			+ array_filter( array( ViewsRequest::BACK_PARAM => $this->request->back_param() ) );
+		$actions['history'] = sprintf( '<a href="%s">%s</a>', esc_url( AdminPage::url( $history ) ), esc_html__( 'History', 'wp-lite-view-counter' ) );
 
 		return $this->row_actions( $actions );
 	}

@@ -32,11 +32,6 @@ final class PeriodBar {
 		private bool $jump_off_when_current = false
 	) {}
 
-	/** add_query_arg() does not encode values, so each is encoded here. @param array<string, string> $args */
-	public static function url( array $args ): string {
-		return add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'index.php' ) );
-	}
-
 	public function render(): void {
 		echo '<div class="lvc-period-bar">';
 		if ( array() !== $this->units ) {
@@ -61,7 +56,7 @@ final class PeriodBar {
 				if ( $this->jump_off_when_current && $this->jump->from_param() === $this->period->from_param() && $this->jump->to_param() === $this->period->to_param() ) {
 					printf( '<span class="button disabled" aria-disabled="true">%s</span>', esc_html( $this->jump_label ) );
 				} else {
-					printf( '<a class="button" href="%s">%s</a>', esc_url( self::url( $args ) ), esc_html( $this->jump_label ) );
+					printf( '<a class="button" href="%s">%s</a>', esc_url( AdminPage::url( $args ) ), esc_html( $this->jump_label ) );
 				}
 			}
 		}
@@ -74,7 +69,7 @@ final class PeriodBar {
 		$args   = ( $this->range_args )( $period );
 
 		echo '<form method="get" class="lvc-range" aria-label="' . esc_attr__( 'Range', 'wp-lite-view-counter' ) . '">';
-		$fields = $this->base + array_diff_key( $args, array( ViewsRequest::FROM_PARAM => 1, ViewsRequest::TO_PARAM => 1 ) );
+		$fields = $this->base + array_diff_key( $args, array( Period::FROM_PARAM => 1, Period::TO_PARAM => 1 ) );
 		foreach ( $fields as $name => $value ) {
 			printf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );
 		}
@@ -91,9 +86,9 @@ final class PeriodBar {
 			echo '</select>';
 		};
 		echo '<span aria-hidden="true">' . esc_html__( 'From', 'wp-lite-view-counter' ) . '</span>';
-		$input( ViewsRequest::FROM_PARAM, __( 'From', 'wp-lite-view-counter' ), (string) $period->from_param() );
+		$input( Period::FROM_PARAM, __( 'From', 'wp-lite-view-counter' ), (string) $period->from_param() );
 		echo '<span aria-hidden="true">' . esc_html__( 'to', 'wp-lite-view-counter' ) . '</span>';
-		$input( ViewsRequest::TO_PARAM, __( 'To', 'wp-lite-view-counter' ), (string) $period->to_param() );
+		$input( Period::TO_PARAM, __( 'To', 'wp-lite-view-counter' ), (string) $period->to_param() );
 		echo '<button type="submit" class="button">' . esc_html__( 'Go', 'wp-lite-view-counter' ) . '</button></form>';
 	}
 
@@ -134,6 +129,6 @@ final class PeriodBar {
 		if ( $disabled ) {
 			return sprintf( '<span class="button disabled" aria-disabled="true" aria-label="%1$s" title="%1$s">%2$s</span>', esc_attr( $label ), esc_html( $arrow ) );
 		}
-		return sprintf( '<a class="button" href="%s" aria-label="%3$s" title="%3$s">%2$s</a>', esc_url( self::url( $this->base + ( $this->range_args )( $target ) ) ), esc_html( $arrow ), esc_attr( $label ) );
+		return sprintf( '<a class="button" href="%s" aria-label="%3$s" title="%3$s">%2$s</a>', esc_url( AdminPage::url( $this->base + ( $this->range_args )( $target ) ) ), esc_html( $arrow ), esc_attr( $label ) );
 	}
 }

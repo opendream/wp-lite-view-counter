@@ -470,6 +470,23 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( 'a\\b', $request?->back->search );
 	}
 
+	public function test_admin_urls_carry_the_page_and_encode_every_value(): void {
+		$query = $this->query_of( LVC\AdminPage::url( array( 's' => 'a&b=c d', 'lvc_back' => 'x=1&y=2' ) ) );
+
+		$this->assertSame( array( 'page' => 'lvc-views', 's' => 'a&b=c d', 'lvc_back' => 'x=1&y=2' ), $query );
+		$this->assertSame( array( 'lvc_from' => '2026-09', 'lvc_to' => '2026-12' ), Period::parse( Unit::Month, '2026-09', '2026-12', self::today() )->args() );
+		$this->assertSame( array(), Period::all()->args() );
+	}
+
+	public function test_from_back_defaults_anything_missing_or_too_long(): void {
+		$types   = array( 'post' );
+		$default = ViewsRequest::parse( array(), $types, self::today() );
+
+		$this->assertEquals( $default, ViewsRequest::from_back( null, $types, self::today() ) );
+		$this->assertEquals( $default, ViewsRequest::from_back( 'lvc_has=with&' . str_repeat( 'a', 1000 ), $types, self::today() ) );
+		$this->assertSame( 'lvc_has=with', ViewsRequest::from_back( 'lvc_has=with', $types, self::today() )->back_param() );
+	}
+
 	public function test_garbage_lvc_back_gives_list_defaults_and_is_never_echoed(): void {
 		$garbage = array(
 			'lvc_period=zzz&orderby=evil_col&paged=-1&lvc_has=<script>alert(1)</script>',
@@ -488,12 +505,12 @@ final class HistoryTest extends WP_UnitTestCase {
 			$this->assertSame( array( 'page' => 'lvc-views' ), $this->query_of( $back[0] ), 'list defaults' );
 		}
 		$array = $this->request( array( 'lvc_back' => array( 'lvc_has' => 'with' ) ) );
-		$this->assertSame( array(), $array->back->url_args() );
-		$this->assertSame( array(), $this->request( array() )->back->url_args() );
+		$this->assertSame( array(), $array->back->back_args() );
+		$this->assertSame( array(), $this->request( array() )->back->back_args() );
 
 		$partly = $this->request( array( 'lvc_back' => 'lvc_has=with&orderby=evil' ) );
-		$this->assertSame( array( 'lvc_has' => 'with' ), $partly->back->url_args(), 'valid parts survive, the rest is defaulted' );
-		$this->assertSame( 'lvc_has=with', $partly->back_query() );
+		$this->assertSame( array( 'lvc_has' => 'with' ), $partly->back->back_args(), 'valid parts survive, the rest is defaulted' );
+		$this->assertSame( 'lvc_has=with', $partly->back->back_param() );
 	}
 
 	public function test_a_page_load_reads_history_with_at_most_two_selects_and_writes_nothing(): void {

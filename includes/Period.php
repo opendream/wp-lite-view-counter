@@ -16,6 +16,9 @@ enum Unit: string {
 /** A unit plus an inclusive day range, parsed once; the list (I.admin) and the history (I.history) use it. */
 final class Period {
 
+	public const FROM_PARAM = 'lvc_from';
+	public const TO_PARAM   = 'lvc_to';
+
 	private function __construct(
 		public readonly Unit $unit,
 		public readonly ?Day $start,
@@ -97,6 +100,14 @@ final class Period {
 
 	public function to_param(): ?string {
 		return null === $this->end ? null : self::param( $this->unit, $this->end );
+	}
+
+	/** @return array<string, string> The range as URL arguments; empty for all time. */
+	public function args(): array {
+		return null === $this->start ? array() : array(
+			self::FROM_PARAM => (string) $this->from_param(),
+			self::TO_PARAM   => (string) $this->to_param(),
+		);
 	}
 
 	public function label(): string {

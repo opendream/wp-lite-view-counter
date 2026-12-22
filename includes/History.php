@@ -33,9 +33,7 @@ final class HistoryRequest {
 
 	public const POST_PARAM = 'lvc_post';
 	public const VIEW_PARAM = 'lvc_view';
-	public const BACK_PARAM = 'lvc_back';
 	public const MAX_DAYS = 366;
-	private const MAX_BACK = 1000;
 
 	private function __construct(
 		public readonly \WP_Post $post,
@@ -63,8 +61,8 @@ final class HistoryRequest {
 		}
 
 		$view = HistoryView::tryFrom( (string) $text( self::VIEW_PARAM ) ) ?? HistoryView::Daily;
-		$from = $text( ViewsRequest::FROM_PARAM );
-		$to   = $text( ViewsRequest::TO_PARAM );
+		$from = $text( Period::FROM_PARAM );
+		$to   = $text( Period::TO_PARAM );
 		if ( ( null === $from || '' === $from ) && ( null === $to || '' === $to ) ) {
 			$period = self::default_period( $view, $today, $history_start );
 		} else {
@@ -75,11 +73,7 @@ final class HistoryRequest {
 			$period = $period->last_days( self::MAX_DAYS );
 		}
 
-		$back = $text( self::BACK_PARAM );
-		parse_str( null !== $back && strlen( $back ) <= self::MAX_BACK ? $back : '', $list );
-
-		// parse_str() output is unslashed; ViewsRequest::parse() expects slashed request data.
-		return new self( $post, $view, $period, $capped, ViewsRequest::parse( wp_slash( $list ), $counted_types, $today ) );
+		return new self( $post, $view, $period, $capped, ViewsRequest::from_back( $text( ViewsRequest::BACK_PARAM ), $counted_types, $today ) );
 	}
 
 	public static function default_period( HistoryView $view, Day $today, \Closure $history_start ): Period {
@@ -90,10 +84,6 @@ final class HistoryRequest {
 			HistoryView::Monthly => Period::parse( Unit::Month, "{$year}-01", "{$year}-12", $today ),
 			HistoryView::Yearly  => Period::parse( Unit::Year, (string) ( $history_start() ?? $today )->year(), (string) $year, $today ),
 		};
-	}
-
-	public function back_query(): string {
-		return http_build_query( $this->back->back_args() );
 	}
 }
 
