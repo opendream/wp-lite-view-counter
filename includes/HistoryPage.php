@@ -120,7 +120,7 @@ final class HistoryPage {
 	}
 
 	/**
-	 * @return array<int, array{key: string, first: Day, last: Day}>
+	 * @return array<int, array{first: Day, last: Day}>
 	 */
 	private function buckets( Period $period, ?Day $start ): array {
 		if ( null === $period->start || null === $period->end ) {
@@ -139,19 +139,14 @@ final class HistoryPage {
 				Unit::Month => $first->last_of_month(),
 				default     => $first->last_of_year(),
 			};
-			$key   = match ( $period->unit ) {
-				Unit::Day   => $first->sql(),
-				Unit::Month => $first->month_sql(),
-				default     => (string) $first->year(),
-			};
-			$out[] = array( 'key' => $key, 'first' => $first, 'last' => $last );
+			$out[] = array( 'first' => $first, 'last' => $last );
 		}
 
 		return $out;
 	}
 
 	/**
-	 * @param array<int, array{key: string, first: Day, last: Day}> $rows
+	 * @param array<int, array{first: Day, last: Day}> $rows
 	 * @param array<string, int>                                    $views
 	 */
 	private function table( array $rows, array $views, ?Day $start ): int {
@@ -167,7 +162,7 @@ final class HistoryPage {
 		}
 		$max = 0;
 		foreach ( $rows as $row ) {
-			$max = max( $max, $views[ $row['key'] ] ?? 0 );
+			$max = max( $max, $views[ $row['first']->sql() ] ?? 0 );
 		}
 
 		echo '<table class="widefat striped lvc-history"><thead><tr><th scope="col">' . esc_html( $heads[ $unit->value ] ) . '</th><th scope="col">' . esc_html__( 'Views', 'wp-lite-view-counter' ) . '</th></tr></thead><tbody>';
@@ -178,7 +173,7 @@ final class HistoryPage {
 				printf( '<tr class="lvc-nohistory"><th scope="row">%s</th><td><span class="lvc-muted">%s</span></td></tr>', esc_html( $this->label( $row, null ) ), esc_html__( 'no history', 'wp-lite-view-counter' ) );
 				continue;
 			}
-			$count = $views[ $row['key'] ] ?? 0;
+			$count = $views[ $row['first']->sql() ] ?? 0;
 			$sum  += $count;
 			$label_html = esc_html( $this->label( $row, $start ) );
 			$link  = $this->row_url( $row );
@@ -197,7 +192,7 @@ final class HistoryPage {
 		return $sum;
 	}
 
-	/** @param array{key: string, first: Day, last: Day} $row */
+	/** @param array{first: Day, last: Day} $row */
 	private function label( array $row, ?Day $start ): string {
 		$text = match ( $this->request->period->unit ) {
 			Unit::Day   => $row['first']->format( 'D j M Y' ),
@@ -222,7 +217,7 @@ final class HistoryPage {
 	}
 
 	/**
-	 * @param array{key: string, first: Day, last: Day} $row
+	 * @param array{first: Day, last: Day} $row
 	 * @return array{string, string}|null
 	 */
 	private function row_url( array $row ): ?array {

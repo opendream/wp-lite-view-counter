@@ -114,20 +114,20 @@ final class History {
 	}
 
 	/**
+	 * Views per bucket, keyed by the bucket's first day (`Day::sql()`): the day, the month or the year.
+	 *
 	 * @return array<string, int>
 	 */
 	public function rows( int $post_id, Period $period ): array {
 		if ( null === $period->start || null === $period->end ) {
 			return array();
 		}
-		$days   = Unit::Day === $period->unit;
-		$table  = $days ? $this->schema->days_table() : $this->schema->months_table();
-		$column = $days ? 'day' : 'month';
-		$from   = $days ? $period->start->sql() : $period->start->month_sql();
-		$to     = $days ? $period->end->sql() : $period->end->month_sql();
-		$query  = Unit::Year === $period->unit
-			? $this->db->prepare( 'SELECT YEAR(`month`) AS bucket, SUM(views) AS views FROM %i WHERE post_id = %d AND `month` BETWEEN %s AND %s GROUP BY bucket', $table, $post_id, $from, $to )
-			: $this->db->prepare( 'SELECT %i AS bucket, views FROM %i WHERE post_id = %d AND %i BETWEEN %s AND %s', $column, $table, $post_id, $column, $from, $to );
+		if ( Unit::Day === $period->unit ) {
+			$query = $this->db->prepare( 'SELECT `day` AS bucket, views FROM %i WHERE post_id = %d AND `day` BETWEEN %s AND %s', $this->schema->days_table(), $post_id, $period->start->sql(), $period->end->sql() );
+		} else {
+			$bucket = Unit::Year === $period->unit ? 'MAKEDATE(YEAR(`month`), 1)' : '`month`';
+			$query  = $this->db->prepare( "SELECT {$bucket} AS bucket, SUM(views) AS views FROM %i WHERE post_id = %d AND `month` BETWEEN %s AND %s GROUP BY bucket", $this->schema->months_table(), $post_id, $period->start->month_sql(), $period->end->month_sql() );
+		}
 
 		$out = array();
 		foreach ( (array) $this->db->get_results( $query, ARRAY_A ) as $row ) {
