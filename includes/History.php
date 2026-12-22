@@ -83,12 +83,12 @@ final class HistoryRequest {
 	}
 
 	public static function default_period( HistoryView $view, Day $today, \Closure $history_start ): Period {
-		$year = substr( $today->sql(), 0, 4 );
+		$year = $today->year();
 
 		return match ( $view ) {
-			HistoryView::Daily   => Period::parse( Unit::Day, $today->month_sql(), gmdate( 'Y-m-t', (int) strtotime( $today->month_sql() . ' UTC' ) ), $today ),
+			HistoryView::Daily   => Period::parse( Unit::Day, $today->month_sql(), $today->last_of_month()->sql(), $today ),
 			HistoryView::Monthly => Period::parse( Unit::Month, "{$year}-01", "{$year}-12", $today ),
-			HistoryView::Yearly  => Period::parse( Unit::Year, substr( ( $history_start() ?? $today )->sql(), 0, 4 ), $year, $today ),
+			HistoryView::Yearly  => Period::parse( Unit::Year, (string) ( $history_start() ?? $today )->year(), (string) $year, $today ),
 		};
 	}
 
