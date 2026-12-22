@@ -106,8 +106,6 @@ final class Flusher {
 			return false;
 		}
 
-		$uploads    = UploadsDir::current();
-		$extensions = $this->config->download_extensions();
 		$valid      = array();
 		$bad        = array();
 		foreach ( $all as $field => $count ) {
@@ -115,7 +113,7 @@ final class Flusher {
 			$field   = (string) $field;
 			$count   = (string) $count;
 			$decoded = ctype_digit( $count ) && (int) $count > 0 ? Field::decode( $field ) : null;
-			$item    = $decoded instanceof ClickField ? self::click( $decoded, $uploads, $extensions ) : $decoded;
+			$item    = $decoded instanceof ClickField ? self::click( $decoded ) : $decoded;
 			if ( null !== $item ) {
 				$valid[] = array( $field, $item, (int) $count );
 			} else {
@@ -152,13 +150,9 @@ final class Flusher {
 		return true;
 	}
 
-	/**
-	 * A buffered click as a Click, without `is_file()`: the file may be gone, the click happened (V37).
-	 *
-	 * @param string[] $extensions
-	 */
-	private static function click( ClickField $field, UploadsDir $uploads, array $extensions ): ?Click {
-		$target = Target::from_stored( $field->url, $uploads, $extensions );
+	/** A buffered click as a Click, kind from the field, without `is_file()`: the file may be gone, the click happened (V37). */
+	private static function click( ClickField $field ): ?Click {
+		$target = Target::stored( $field->kind, $field->url );
 		return null === $target ? null : new Click( $target, $field->post_id, $field->day );
 	}
 

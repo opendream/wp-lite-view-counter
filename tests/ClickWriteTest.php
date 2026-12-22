@@ -12,7 +12,6 @@ use LVC\Recorder;
 use LVC\RedisBuffer;
 use LVC\Tally;
 use LVC\Target;
-use LVC\UploadsDir;
 
 require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
@@ -95,8 +94,8 @@ final class ClickWriteTest extends WP_UnitTestCase {
 	}
 
 	private static function click( string $url, int $post_id, string $day ): Click {
-		$uploads = UploadsDir::current();
-		$target  = Target::from_stored( $url, $uploads, array( 'pdf' ) ) ?? throw new LogicException( "bad url {$url}" );
+		$kind   = str_starts_with( $url, wp_upload_dir( null, false )['baseurl'] ) ? ClickKind::File : ClickKind::Link;
+		$target = Target::stored( $kind, $url ) ?? throw new LogicException( "bad url {$url}" );
 		return new Click( $target, $post_id, self::day( $day ) );
 	}
 
@@ -214,7 +213,7 @@ final class ClickWriteTest extends WP_UnitTestCase {
 		$this->assertTrue( $recorder->record_click( $click ) );
 
 		$this->assertSame( array(), $queries, 'zero MySQL writes (V32)' );
-		$this->assertSame( array( 'c:45:20261222:https://other.com/a:b?x=1' => '2' ), $this->own->hGetAll( RedisBuffer::PENDING ) );
+		$this->assertSame( array( 'l:45:20261222:https://other.com/a:b?x=1' => '2' ), $this->own->hGetAll( RedisBuffer::PENDING ) );
 		$this->assertSame( array(), $this->targets() );
 	}
 
@@ -255,6 +254,27 @@ final class ClickWriteTest extends WP_UnitTestCase {
 		$this->assert_click_sums_hold( $schema );
 		$this->assertSame( 0, $this->own->exists( self::KEYS ) );
 		$this->assertSame( array(), $this->flushed, 'lvc_flushed is for views (V37)' );
+		$this->assertSame( '', $this->log() );
+	}
+
+	public function test_buffered_kind_survives_a_changed_extension_filter_and_uploads_url_before_the_flush(): void {
+		$file     = self::uploads_url( '/2026/12/gone.pdf' );
+		$recorder = $this->redis_recorder();
+		$recorder->record_click( self::click( $file, 7, '20261201' ) );
+		$recorder->record_click( self::link( 'https://other.com/x' ) );
+
+		$no_pdf = static fn ( array $extensions ): array => array_values( array_diff( $extensions, array( 'pdf' ) ) );
+		$moved  = static function ( array $dir ): array {
+			$dir['baseurl'] = 'http://moved.example/media';
+			return $dir;
+		};
+		add_filter( 'lvc_download_extensions', $no_pdf );
+		add_filter( 'upload_dir', $moved );
+		$this->assertSame( array(), self::flusher()->flush() );
+		remove_filter( 'lvc_download_extensions', $no_pdf );
+		remove_filter( 'upload_dir', $moved );
+
+		$this->assertSame( array( $file => '1:1', 'https://other.com/x' => '2:1' ), $this->targets(), 'file stays kind 1, link kind 2' );
 		$this->assertSame( '', $this->log() );
 	}
 
@@ -361,20 +381,21 @@ final class ClickWriteTest extends WP_UnitTestCase {
 	public function test_malformed_click_fields_are_dropped_and_logged_and_the_rest_is_flushed(): void {
 		$good = 'https://other.com/ok';
 		foreach ( array(
-			'c:9:20261222:' . $good                    => 2,
-			'c:x:20261222:' . $good                    => 1,
-			'c:9:20261340:' . $good                    => 1,
-			'c:9:20261222:HTTPS://Other.com/ok'        => 1,
-			'c:9:20261222:ftp://other.com/x'           => 1,
-			'c:9:20261222:'                            => 1,
-			'c:9:20261222:' . $good . '#frag'          => 1,
-			'c:9:20261222:https://other.com/' . str_repeat( 'a', 2100 ) => 1,
-			'c:-1:20261222:' . $good                   => 1,
+			'l:9:20261222:' . $good                    => 2,
+			'c:9:20261222:' . $good                    => 1,
+			'l:x:20261222:' . $good                    => 1,
+			'l:9:20261340:' . $good                    => 1,
+			'l:9:20261222:HTTPS://Other.com/ok'        => 1,
+			'l:9:20261222:ftp://other.com/x'           => 1,
+			'l:9:20261222:'                            => 1,
+			'l:9:20261222:' . $good . '#frag'          => 1,
+			'l:9:20261222:https://other.com/' . str_repeat( 'a', 2100 ) => 1,
+			'l:-1:20261222:' . $good                   => 1,
 			'813:20261222'                             => 4,
 		) as $field => $n ) {
 			$this->own->hIncrBy( RedisBuffer::PENDING, (string) $field, $n );
 		}
-		$this->own->hSet( RedisBuffer::PENDING, 'c:9:20261222:https://other.com/zero', '0' );
+		$this->own->hSet( RedisBuffer::PENDING, 'l:9:20261222:https://other.com/zero', '0' );
 
 		$this->assertSame( array( 813 => 4 ), self::flusher()->flush() );
 
@@ -382,7 +403,8 @@ final class ClickWriteTest extends WP_UnitTestCase {
 		$this->assertSame( '4', $this->view_total( 813 ) );
 		$this->assertSame( 0, $this->own->exists( self::KEYS ) );
 		$this->assertStringContainsString( 'dropped malformed fields: ', $this->log() );
-		$this->assertStringContainsString( 'c:x:20261222:' . $good, $this->log() );
+		$this->assertStringContainsString( 'l:x:20261222:' . $good, $this->log() );
+		$this->assertStringContainsString( 'c:9:20261222:' . $good, $this->log(), 'the old prefix is unknown' );
 	}
 
 	public function test_a_flusher_stays_quiet_when_clicks_are_the_only_thing_pending(): void {

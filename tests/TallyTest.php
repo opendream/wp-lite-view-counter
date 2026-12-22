@@ -3,11 +3,11 @@ declare(strict_types=1);
 
 use LVC\Click;
 use LVC\ClickField;
+use LVC\ClickKind;
 use LVC\Day;
 use LVC\Field;
 use LVC\Tally;
 use LVC\Target;
-use LVC\UploadsDir;
 use LVC\ViewField;
 
 final class TallyTest extends WP_UnitTestCase {
@@ -105,32 +105,34 @@ final class TallyTest extends WP_UnitTestCase {
 	}
 
 	/** @dataProvider click_urls */
-	public function test_click_field_round_trip( string $url ): void {
+	public function test_click_field_round_trip( string $url, ClickKind $kind, string $prefix ): void {
 		$day    = Day::from_key( '20261222' );
-		$target = Target::from_stored( $url, new UploadsDir( 'http://example.org/wp-content/uploads', '/nonexistent' ), array( 'pdf' ) );
+		$target = Target::stored( $kind, $url );
 		$this->assertNotNull( $target );
 
 		$field = Field::encode_click( new Click( $target, 45, $day ) );
-		$this->assertSame( 'c:45:20261222:' . $url, $field );
+		$this->assertSame( $prefix . '45:20261222:' . $url, $field );
 
 		$decoded = Field::decode( $field );
 		$this->assertInstanceOf( ClickField::class, $decoded );
+		$this->assertSame( $kind, $decoded->kind );
 		$this->assertSame( 45, $decoded->post_id );
 		$this->assertSame( '20261222', $decoded->day->key() );
 		$this->assertSame( $url, $decoded->url, 'colons in the URL survive' );
 
-		$zero = Field::decode( 'c:0:20261222:' . $url );
+		$zero = Field::decode( $prefix . '0:20261222:' . $url );
 		$this->assertInstanceOf( ClickField::class, $zero );
 		$this->assertSame( 0, $zero->post_id, 'source post 0 = not a counted single' );
 	}
 
 	public static function click_urls(): array {
 		return array(
-			'plain link'     => array( 'https://example.com/a' ),
-			'port and query' => array( 'https://example.com:8443/a?x=1:2&y=c:3' ),
-			'colon in path'  => array( 'https://example.com/a:b:c' ),
-			'percent'        => array( 'https://example.com/a%20b.html?q=%3A' ),
-			'file'           => array( 'http://example.org/wp-content/uploads/2026/12/a.pdf' ),
+			'plain link'     => array( 'https://example.com/a', ClickKind::Link, 'l:' ),
+			'port and query' => array( 'https://example.com:8443/a?x=1:2&y=c:3', ClickKind::Link, 'l:' ),
+			'colon in path'  => array( 'https://example.com/a:b:c', ClickKind::Link, 'l:' ),
+			'percent'        => array( 'https://example.com/a%20b.html?q=%3A', ClickKind::Link, 'l:' ),
+			'file'           => array( 'http://example.org/wp-content/uploads/2026/12/a.pdf', ClickKind::File, 'f:' ),
+			'file with colon' => array( 'http://example.org/wp-content/uploads/a:b.pdf', ClickKind::File, 'f:' ),
 		);
 	}
 
@@ -141,18 +143,22 @@ final class TallyTest extends WP_UnitTestCase {
 
 	public static function bad_click_fields(): array {
 		return array(
-			'no url'           => array( 'c:1:20261222' ),
-			'empty url'        => array( 'c:1:20261222:' ),
-			'bad post id'      => array( 'c:x:20261222:https://example.com/' ),
-			'negative post id' => array( 'c:-1:20261222:https://example.com/' ),
-			'no post id'       => array( 'c::20261222:https://example.com/' ),
-			'bad day'          => array( 'c:1:20261340:https://example.com/' ),
-			'dashed day'       => array( 'c:1:2026-12-22:https://example.com/' ),
-			'not absolute'     => array( 'c:1:20261222:/a.pdf' ),
-			'not normalised'   => array( 'c:1:20261222:HTTPS://Example.com/' ),
-			'has fragment'     => array( 'c:1:20261222:https://example.com/#x' ),
-			'too long'         => array( 'c:1:20261222:https://example.com/' . str_repeat( 'a', 2048 ) ),
-			'upper c'          => array( 'C:1:20261222:https://example.com/' ),
+			'no url'           => array( 'l:1:20261222' ),
+			'empty url'        => array( 'l:1:20261222:' ),
+			'bad post id'      => array( 'l:x:20261222:https://example.com/' ),
+			'negative post id' => array( 'l:-1:20261222:https://example.com/' ),
+			'no post id'       => array( 'l::20261222:https://example.com/' ),
+			'bad day'          => array( 'l:1:20261340:https://example.com/' ),
+			'dashed day'       => array( 'l:1:2026-12-22:https://example.com/' ),
+			'not absolute'     => array( 'l:1:20261222:/a.pdf' ),
+			'not normalised'   => array( 'l:1:20261222:HTTPS://Example.com/' ),
+			'has fragment'     => array( 'l:1:20261222:https://example.com/#x' ),
+			'too long'         => array( 'l:1:20261222:https://example.com/' . str_repeat( 'a', 2048 ) ),
+			'upper L'          => array( 'L:1:20261222:https://example.com/' ),
+			'old c prefix'     => array( 'c:1:20261222:https://example.com/' ),
+			'unknown prefix'   => array( 'x:1:20261222:https://example.com/' ),
+			'no prefix colon'  => array( 'l1:20261222:https://example.com/' ),
+			'file with query'  => array( 'f:1:20261222:http://example.org/wp-content/uploads/a.pdf?x=1' ),
 		);
 	}
 

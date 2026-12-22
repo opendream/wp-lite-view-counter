@@ -30,7 +30,7 @@ final class UploadsDir {
 
 /**
  * A validated click target. Only the factories make one, so a Target in hand is countable:
- * `parse()` for a click that just happened (C24, V33), `from_stored()` for a buffered click at flush time.
+ * `parse()` for a click that just happened (C24, V33), `stored()` for a buffered click at flush time.
  */
 final class Target {
 
@@ -78,20 +78,12 @@ final class Target {
 	}
 
 	/**
-	 * A click read back from the buffer, already normalised by `parse()` when it was recorded. No `is_file()`: the
-	 * file may be gone by now, the click happened (V37). The kind is not in the field, so it is derived: a URL
-	 * with no query under the uploads base URL and an allowed extension is a file, any other http(s) URL a link.
-	 *
-	 * @param string[] $extensions
+	 * A click read back from the buffer, whose kind was decided when it was recorded (the field prefix, I.redis).
+	 * Only checks that the URL is already normalised for that kind (C27). No uploads dir, no extension list, no
+	 * `is_file()`: the file may be gone by now, the click happened (V37).
 	 */
-	public static function from_stored( string $url, UploadsDir $uploads, array $extensions ): ?self {
-		$link = self::normalise( $url, ClickKind::Link );
-		if ( null === $link || $link !== $url || ! self::is_http( $link ) ) {
-			return null;
-		}
-		return self::file_path( $link, $uploads, $extensions ) && ! str_contains( $link, '?' )
-			? new self( ClickKind::File, $link )
-			: new self( ClickKind::Link, $link );
+	public static function stored( ClickKind $kind, string $url ): ?self {
+		return self::normalise( $url, $kind ) === $url && self::is_http( $url ) ? new self( $kind, $url ) : null;
 	}
 
 	/** @param string[] $extensions */

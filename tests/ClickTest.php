@@ -178,15 +178,16 @@ final class ClickTest extends WP_UnitTestCase {
 		$this->assertNotNull( $this->parse( 'https://other.com/' . str_repeat( 'a', 2048 - strlen( 'https://other.com/' ) ) ) );
 	}
 
-	public function test_from_stored_derives_the_kind_without_the_filesystem(): void {
-		$file = Target::from_stored( 'http://example.org/wp-content/uploads/gone/deleted.pdf', $this->uploads(), self::EXTENSIONS );
-		$link = Target::from_stored( 'https://other.com/x?a=1', $this->uploads(), self::EXTENSIONS );
-		$exe  = Target::from_stored( 'http://example.org/wp-content/uploads/12/notes.exe', $this->uploads(), self::EXTENSIONS );
+	public function test_stored_keeps_the_kind_it_is_given(): void {
+		$file = Target::stored( ClickKind::File, 'http://example.org/wp-content/uploads/gone/deleted.pdf' );
+		$link = Target::stored( ClickKind::Link, 'https://other.com/x?a=1' );
+		$odd  = Target::stored( ClickKind::Link, 'http://example.org/wp-content/uploads/12/notes.exe' );
 
 		$this->assertSame( ClickKind::File, $file?->kind, 'no is_file() at flush time (V37)' );
 		$this->assertSame( ClickKind::Link, $link?->kind );
-		$this->assertSame( ClickKind::Link, $exe?->kind, 'not an allowed extension: a link' );
-		$this->assertNull( Target::from_stored( 'HTTPS://Other.com/x', $this->uploads(), self::EXTENSIONS ), 'not normalised' );
-		$this->assertNull( Target::from_stored( 'ftp://other.com/x', $this->uploads(), self::EXTENSIONS ) );
+		$this->assertSame( ClickKind::Link, $odd?->kind, 'no extension list at flush time' );
+		$this->assertNull( Target::stored( ClickKind::Link, 'HTTPS://Other.com/x' ), 'not normalised' );
+		$this->assertNull( Target::stored( ClickKind::File, 'https://other.com/a.pdf?x=1' ), 'a file URL has no query (C27)' );
+		$this->assertNull( Target::stored( ClickKind::Link, 'ftp://other.com/x' ) );
 	}
 }
