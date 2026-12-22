@@ -84,12 +84,3 @@ final class PeriodViews {
 		return gmdate( 'Y-m-01', (int) strtotime( $day->month_sql() . ' UTC -1 month' ) );
 	}
 }
-
-function period_views(): PeriodViews {
-	static $views = null;
-
-	if ( null === $views ) {
-		$views = new PeriodViews( schema() );
-	}
-	return $views;
-}

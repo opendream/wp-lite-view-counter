@@ -32,11 +32,11 @@ final class ViewsTable extends \WP_List_Table {
 	 */
 	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db, Day $today, ?Day $history_start ) {
 		parent::__construct( array( 'singular' => 'lvc-post', 'plural' => 'lvc-posts', 'ajax' => false ) );
-		$this->request = $request;
-		$this->types   = $types;
-		$this->page    = $page;
-		$this->db      = $db;
-		$this->today   = $today;
+		$this->request       = $request;
+		$this->types         = $types;
+		$this->page          = $page;
+		$this->db            = $db;
+		$this->today         = $today;
 		$this->history_start = $history_start;
 	}
 
@@ -105,7 +105,7 @@ final class ViewsTable extends \WP_List_Table {
 				Has::With->value => __( 'With views', 'wp-lite-view-counter' ),
 				Has::None->value => __( 'No views yet', 'wp-lite-view-counter' ),
 			);
-		$keep    = array_intersect_key( $this->request->url_args(), array_flip( array( ViewsRequest::PERIOD_PARAM, ViewsRequest::FROM_PARAM, ViewsRequest::TO_PARAM ) ) );
+		$keep    = ViewsRequest::period_args( $this->request->period );
 		$views   = array();
 		foreach ( $labels as $key => $label ) {
 			$url          = Has::All->value === $key
@@ -124,22 +124,7 @@ final class ViewsTable extends \WP_List_Table {
 			$args['orderby'] = $this->request->sort->value;
 			$args['order']   = $this->request->order->value;
 		}
-		return $args + $this->request->url_args(
-			array(
-				ViewsRequest::PERIOD_PARAM => null,
-				ViewsRequest::FROM_PARAM   => null,
-				ViewsRequest::TO_PARAM     => null,
-			)
-		);
-	}
-
-	/** @return array<string, string> */
-	private function period_args( Period $period ): array {
-		return array(
-			ViewsRequest::PERIOD_PARAM => $period->unit->value,
-			ViewsRequest::FROM_PARAM   => (string) $period->from_param(),
-			ViewsRequest::TO_PARAM     => (string) $period->to_param(),
-		);
+		return $args + $this->request->filter_args();
 	}
 
 	/** The period choice and its notes (I.admin, Period v1.1): unit, range, previous, next, jump. */
@@ -168,7 +153,7 @@ final class ViewsTable extends \WP_List_Table {
 			$this->today,
 			$this->history_start,
 			$base,
-			fn ( Period $p ): array => $this->period_args( $p ),
+			ViewsRequest::period_args( ... ),
 			fn (): int => $this->first_year(),
 			$units,
 			$this->in_period() ? Period::current( $period->unit, $this->today ) : null,
@@ -225,10 +210,10 @@ final class ViewsTable extends \WP_List_Table {
 	}
 
 	private function period_notes(): void {
-		$start = $this->history_start;
 		if ( ! $this->in_period() ) {
 			return;
 		}
+		$start = $this->history_start;
 		echo '<p class="lvc-note">' . esc_html(
 			null === $start
 				? __( 'Per-period counts have not started yet. Imported counts have no dates.', 'wp-lite-view-counter' )
