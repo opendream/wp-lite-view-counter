@@ -27,6 +27,7 @@ Requirements: PHP 8.1+, WordPress 6.4+, single site. MySQL 5.7+ or MariaDB 10.2+
 - [WP-CLI](#wp-cli)
 - [Data](#data)
 - [Per-day history](#per-day-history)
+- [Link and download clicks](#link-and-download-clicks)
 - [Known limits](#known-limits)
 - [Rollout lessons](#rollout-lessons)
 - [Uninstall](#uninstall)
@@ -75,6 +76,7 @@ Keep the Redis password in an environment variable or in the existing `WP_REDIS_
 | `lvc_post_types` | filter, `string[]` | Change the counted post types after `LVC_POST_TYPES`. |
 | `lvc_bot_pattern` | filter, regex string | Replace the bot pattern. Requests with an empty user agent or one that matches are answered 204 and not counted. The default matches bot, crawl, spider, slurp, preview, headless, lighthouse, curl, wget, python and common HTTP libraries. |
 | `lvc_flush_interval` | filter, int seconds | Change the flush interval after `LVC_FLUSH_INTERVAL`. |
+| `lvc_download_extensions` | filter, `string[]` | Change which file extensions count as downloads (see [Link and download clicks](#link-and-download-clicks)). |
 | `lvc_flushed` | action, `array $counts` | Runs after each flush that wrote rows. `$counts` maps post ID to views added. Use it to clear caches. |
 
 ## Using the counts in a theme
@@ -203,14 +205,14 @@ The `adapters/powerkit.php` adapter makes the Powerkit "Posts" widget rank by th
 
 | Command | What it does |
 |---|---|
-| `wp lvc status` | Backend in use, why it is `direct` if Redis fell back, Redis db and `maxmemory-policy`, pending counts, next flush time, table row count, warnings. |
+| `wp lvc status` | Backend in use, why it is `direct` if Redis fell back, Redis db and `maxmemory-policy`, pending counts, next flush time, table row count, first history day, number of click targets, warnings. |
 | `wp lvc flush` | Run one flush now. |
 | `wp lvc import pvc` | Copy Post Views Counter lifetime totals into `initial_value`. Safe to run again. |
 | `wp lvc import table <table> --id-column=<col> --value-column=<col>` | Copy another counter's values into `initial_value` (see [Migrating from another counter](#migrating-from-another-counter)). Safe to run again. |
 
 ## Data
 
-The lifetime counts are in one table, `{prefix}lite_view_counts` (the history tables are described in [Per-day history](#per-day-history)):
+The lifetime counts are in one table, `{prefix}lite_view_counts`. The history tables are described in [Per-day history](#per-day-history) and the three click tables in [Link and download clicks](#link-and-download-clicks). All six tables are created together (schema version 3):
 
 | Column | Meaning |
 |---|---|
@@ -237,7 +239,56 @@ From 0.3.0 the plugin also counts views per post per day and per month. Dashboar
 - **Upgrading from 0.2.x.** The plugin creates the two tables on the first request after the update. If that fails (for example the database user cannot `CREATE TABLE`), counting views fails until the tables exist, because every write includes them. The plugin retries the install on every request and logs the failure, so either give the database user the right to create tables or create the two tables by hand (the statements are in `includes/Schema.php`). `wp lvc status` shows the history start day, or "none yet".
 - **Buffered views at upgrade.** Views Redis buffered before the update (field `<post_id>`, no day) count toward the lifetime total only.
 - **Downgrading to 0.2.x.** Run `wp lvc flush` until `wp lvc status` shows nothing pending, then `wp option update lvc_schema_version 1`, then install the old files. 0.2.x drops buffered `<id>:<date>` fields as malformed, so anything still pending is lost. 0.2.x also re-seeds the table from Post Views Counter over `initial_value` when the schema marker is not `1`, unless you reset it first. On a site with several servers, stop cron and flushing on the old nodes during a rolling deploy, because a 0.2.x node that holds the flush lock would drop the new fields.
-- **Table name length.** `LVC_TABLE` must be at most 57 characters, because the name `{table}_months` must fit MySQL's 64-character identifier limit. A longer name makes the install fail and counting stops.
+- **Table name length.** `LVC_TABLE` must be at most 51 characters, because the name `{table}_click_months` must fit MySQL's 64-character identifier limit. A longer name makes the install fail and counting stops.
+
+## Link and download clicks
+
+The plugin also counts clicks on files and on links in post content. It works the same way as views: the click is sent from the browser, so pages served from a page cache are counted too.
+
+**What is counted**
+
+- **Files.** A link to a file under the uploads folder whose extension is on the download list, clicked on any front-end page (a post, a page, the home page, an archive).
+- **Links.** A link to another site (`http` or `https`) that is written in the content of a post. The post must be published and of a counted type, and the click must happen on that post's own page.
+
+A click is a click on the link in the browser. It is not a finished download. Clicks from logged-in users, previews, and automated browsers (`navigator.webdriver`) are not counted, and requests that match the bot pattern are answered 204 and dropped, as for views.
+
+**How it works**
+
+One small inline script in the footer listens for clicks, including middle clicks. It sends the link with `navigator.sendBeacon` (or `fetch` with `keepalive` when there is no beacon). The browser queues that request and follows the link at once, so the click is never delayed. No cookie is set. The same link clicked again in the same browser tab is not counted again. The server checks every request: a file must exist under the uploads folder, and a link must be in the content of the post it says it came from.
+
+Counts are buffered and written the same way as views (Redis batches, or `direct`).
+
+**Where to see the counts**
+
+- **Dashboard › Downloads & links** lists every target with its lifetime clicks. It has a kind filter (files or links), a URL search, sorting, and the same day, month or year range choice as View counts.
+- **The History page of a post** (Dashboard › View counts › History) has a table "Links and downloads clicked from this post" for the range of the current tab.
+- **`lvc_get_clicks( $url )`** returns the lifetime clicks of one file or link URL, and 0 when the URL is not known:
+
+```php
+$clicks = lvc_get_clicks( 'https://example.org/wp-content/uploads/2026/12/report.pdf' );
+```
+
+- **`wp lvc status`** shows the number of click targets.
+
+**Which files count**
+
+The default extensions are `pdf, zip, rar, 7z, doc, docx, xls, xlsx, ppt, pptx, odt, ods, odp, rtf, txt, csv, epub, mp3, mp4`. Change the list with the `lvc_download_extensions` filter. This example adds `epub3` and removes `txt`:
+
+```php
+add_filter( 'lvc_download_extensions', function ( array $extensions ): array {
+	$extensions   = array_diff( $extensions, array( 'txt' ) );
+	$extensions[] = 'epub3';
+	return array_values( $extensions );
+} );
+```
+
+**Privacy**
+
+No IP address, user agent, referrer or page URL is stored, and no cookie is set. What is stored for a click is the target URL, the post it was clicked from, and the day. For a file the query string is dropped. A link keeps its query string, so do not put secrets in the links of your content.
+
+**Data**
+
+Three tables are added: `{prefix}lite_view_counts_targets` (one row per file or link, with its kind, URL and lifetime clicks), `{prefix}lite_view_counts_click_days` and `{prefix}lite_view_counts_click_months` (clicks per target, source post and day or month). Click counts start when this feature is installed, is kept forever, and is never imported. If you set `LVC_TABLE`, the names follow it. The plugin creates the tables on the first request after the update, like the history tables. Uninstalling with `LVC_DROP_TABLE_ON_UNINSTALL` removes them with the others (see [Uninstall](#uninstall)).
 
 ## Known limits
 
@@ -248,6 +299,12 @@ From 0.3.0 the plugin also counts views per post per day and per month. Dashboar
 - **A Redis server that silently drops connections slows views.** If Redis is unreachable in a way that drops packets instead of refusing the connection, each view request waits up to 1 second for the connection to time out, then is written with `direct` and logs one line to the PHP error log. The plugin remembers the failure only for that request. On a busy site this ties up PHP workers until Redis is back; watch for `[lvc] redis:` lines in the error log, or set `LVC_BACKEND` to `direct` while Redis is down. A refused connection (Redis stopped, host up) fails at once.
 - **Ordering sorts in memory.** `orderby=post_views` joins the table and sorts by `COALESCE(total, 0)`, which MySQL cannot serve from the index. Fine at a few thousand posts (the reference site has about 4,500).
 - **`get_posts()`** needs `'suppress_filters' => false` to order by views (see [Ordering by views](#ordering-by-views)).
+- **Clicks are not finished downloads.** The plugin counts the click on the link. It does not know whether the file arrived.
+- **Direct hits on a file URL are not counted.** A visit to a file URL from a search engine, an email or a shared link never runs the click script.
+- **Only links in the post's own content are counted.** Links from menus, widgets, shortcodes or filters are not, because the server checks the raw `post_content` of the post.
+- **Some content links are skipped, never miscounted.** The server must read the link the way the browser rewrites it. A link with an explicit default port such as `:443`, with `../` segments, or with a raw `"`, `<`, `>`, backtick, `{` or `}` in the URL is not counted.
+- **Links to non-ASCII (IDN) domains need PHP's `intl` extension.** Without it those links are not counted.
+- **Forged clicks can inflate counts**, like forged views. A forged request cannot create a new target unless it names a real file in uploads or a real link in published content.
 - **Repeat views** of the same post in the same browser tab are not counted again. Views from logged-in users, previews and automated browsers (`navigator.webdriver`) are never counted.
 
 ## Rollout lessons
@@ -261,7 +318,7 @@ From replacing Post Views Counter on a high-traffic news site:
 
 ## Uninstall
 
-Deleting the plugin keeps the counts table and the install marker, so a reinstall keeps every count and does not import from Post Views Counter again. To delete the table, the marker and the Redis keys as well, set this before deleting the plugin:
+Deleting the plugin keeps the six tables (counts, history and clicks) and the install marker, so a reinstall keeps every count and does not import from Post Views Counter again. To delete the six tables, the marker and the Redis keys as well, set this before deleting the plugin:
 
 ```php
 define( 'LVC_DROP_TABLE_ON_UNINSTALL', true );
