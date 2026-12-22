@@ -128,6 +128,53 @@ final class ClickEndpointTest extends WP_UnitTestCase {
 		);
 	}
 
+	/** SELECTs one file click runs on a cold object cache, options already loaded as on a real request. */
+	private function selects_for_file_click( int $p ): array {
+		global $wpdb;
+		if ( ! defined( 'SAVEQUERIES' ) ) {
+			define( 'SAVEQUERIES', true );
+		}
+		rest_get_server();
+		wp_cache_flush();
+		wp_load_alloptions();
+		home_url();
+		wp_upload_dir( null, false );
+		get_option( 'permalink_structure' );
+		get_option( 'category_base' );
+		$wpdb->queries = array();
+
+		$this->assertSame( 204, $this->click( $this->pdf(), $p )->get_status() );
+
+		return array_values( array_filter( array_column( $wpdb->queries, 0 ), static fn ( string $q ): bool => 1 === preg_match( '/^\s*SELECT/i', $q ) ) );
+	}
+
+	/** B8: a file click credited to a post reads the post once; permalink terms only for a path-relative href (V33). */
+	public function test_B8_file_click_with_source_post_reads_the_post_once(): void {
+		$this->set_permalink_structure( '/%category%/%postname%/' );
+		$root = $this->post_with( '<a href="/wp-content/uploads/2026/12/a.pdf">a</a> <a href="//example.org/x">x</a>' );
+
+		$this->assertCount( 0, $this->selects_for_file_click( 0 ), 'p = 0' );
+		$this->assertCount( 1, $this->selects_for_file_click( $root ), 'p = a post that links the file by root-relative href' );
+
+		$permalinks = 0;
+		add_filter( 'post_link', static function ( string $link ) use ( &$permalinks ): string {
+			++$permalinks;
+			return $link;
+		} );
+		$relative = $this->post_with( '<a href="x.pdf">x</a> <a href="?q=1">q</a> <a href="../../wp-content/uploads/2026/12/a.pdf">a</a>' );
+		$scheme   = $this->post_with( '<a href="http:../../wp-content/uploads/2026/12/a.pdf">a</a>' );
+		$permalinks = 0;
+		$this->assertSame( 204, $this->click( $this->pdf(), $relative )->get_status() );
+		$this->assertSame( 1, $permalinks, 'the permalink is built once per click' );
+		$this->assertSame( 204, $this->click( $this->pdf(), $scheme )->get_status() );
+
+		$this->assertEqualsCanonicalizing(
+			array( array( '1', $this->pdf(), 0, 1 ), array( '1', $this->pdf(), $root, 1 ), array( '1', $this->pdf(), $relative, 1 ), array( '1', $this->pdf(), $scheme, 1 ) ),
+			$this->rows(),
+			'path-relative hrefs resolve against the permalink, so they still credit their post'
+		);
+	}
+
 	/** B6: a password-protected post accepts no link, so the answer reveals nothing of its content (V34). */
 	public function test_B6_password_post_accepts_no_link_and_credits_no_file(): void {
 		$id = $this->post_with(

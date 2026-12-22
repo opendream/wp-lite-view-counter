@@ -187,6 +187,24 @@ final class ClicksAdminTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'value="my%20file"', $this->render_page( array( 's' => 'my%20file' ) ), 'the box keeps the term as typed' );
 	}
 
+	/** B8: a link path keeps `()!'*` raw (V42), so a decoded name typed with them finds its row. */
+	public function test_B8_search_finds_a_link_whose_path_keeps_parentheses_raw(): void {
+		$link = 'https://th.wikipedia.org/wiki/' . rawurlencode( 'สยาม' ) . '_(' . rawurlencode( 'แก้ความกำกวม' ) . ')';
+		$star = 'https://x.example/' . rawurlencode( 'ข่าว' ) . "!'*";
+		$this->click( $link, ClickKind::Link, array( '2026-11-01' => 3 ) );
+		$this->click( $star, ClickKind::Link, array( '2026-11-01' => 2 ) );
+
+		$this->assertSame( $link, LVC\Target::named( 'https://th.wikipedia.org/wiki/สยาม_(แก้ความกำกวม)', LVC\UploadsDir::current(), array( 'pdf' ) )?->url, 'stored as the V42 serialiser stores it' );
+		$found = array(
+			'สยาม_(แก้ความกำกวม)' => array( $link ),
+			'wiki/สยาม_('        => array( $link ),
+			"ข่าว!'*"             => array( $star ),
+		);
+		foreach ( $found as $term => $want ) {
+			$this->assertSame( $want, $this->urls( array( 's' => $term ) ), $term );
+		}
+	}
+
 	public function test_all_time_sorts_ascending_descending_with_a_target_tie_break(): void {
 		$this->fixture();
 		$this->click( 'https://tie-one.example/', ClickKind::Link, array( '2026-11-01' => 5 ) );
