@@ -64,6 +64,16 @@ final class ClickTest extends WP_UnitTestCase {
 			'protocol relative'       => array( '//example.com/a', ClickKind::Link, null ),
 			'no host'                 => array( 'https:///a', ClickKind::Link, null ),
 			'empty'                   => array( '', ClickKind::Link, null ),
+			'percent-encoded'         => array( 'https://Example.com/a%20b/%C3%A9?q=%E2%82%AC', ClickKind::Link, 'https://example.com/a%20b/%C3%A9?q=%E2%82%AC' ),
+			'space'                   => array( 'https://example.com/a b', ClickKind::Link, null ),
+			'raw non-ascii byte'      => array( "https://example.com/caf\xC3\xA9", ClickKind::Link, null ),
+			'invalid utf-8'           => array( "https://example.com/a\xFF", ClickKind::Link, null ),
+			'control byte'            => array( "https://example.com/a\x01b", ClickKind::Link, null ),
+			'newline'                 => array( "https://example.com/a\nb", ClickKind::Link, null ),
+			'del byte'                => array( "https://example.com/a\x7Fb", ClickKind::Link, null ),
+			'non-ascii in the query'  => array( "https://example.com/a?q=\xC3\xA9", ClickKind::Link, null ),
+			'non-ascii host'          => array( "https://caf\xC3\xA9.example/a", ClickKind::Link, null ),
+			'bad byte in a dropped query' => array( "https://example.com/a.pdf?q=\xFF", ClickKind::File, 'https://example.com/a.pdf' ),
 		);
 	}
 

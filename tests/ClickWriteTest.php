@@ -278,6 +278,24 @@ final class ClickWriteTest extends WP_UnitTestCase {
 		$this->assertSame( '', $this->log() );
 	}
 
+	public function test_a_click_field_with_invalid_utf8_is_dropped_and_does_not_stick_the_batch(): void {
+		$good = 'https://other.com/ok';
+		$this->own->hIncrBy( RedisBuffer::PENDING, '821:20261222', 3 );
+		$this->own->hIncrBy( RedisBuffer::PENDING, 'l:9:20261222:' . $good, 2 );
+		$this->own->hIncrBy( RedisBuffer::PENDING, "l:9:20261222:https://other.com/bad\xFF", 1 );
+
+		$this->assertSame( array( 821 => 3 ), self::flusher()->flush() );
+
+		$this->assertSame( '3', $this->view_total( 821 ) );
+		$this->assertSame( array( $good => '2:2' ), $this->targets() );
+		$this->assertSame( 0, $this->own->exists( self::KEYS ), 'the bad field was HDEL\'d' );
+		$this->assertStringContainsString( "dropped malformed fields: l:9:20261222:https://other.com/bad\xFF", $this->log() );
+
+		$this->assertSame( array(), self::flusher()->flush(), 'second flush: nothing stuck' );
+		$this->assertSame( '3', $this->view_total( 821 ) );
+		$this->assertSame( array( $good => '2:2' ), $this->targets() );
+	}
+
 	public function test_sums_hold_after_mixed_flushes(): void {
 		$recorder = $this->redis_recorder();
 		$file     = self::uploads_url( '/2026/12/gone.pdf' );
