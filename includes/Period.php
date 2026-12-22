@@ -13,6 +13,21 @@ enum Unit: string {
 	case Year  = 'year';
 }
 
+/** The days of a period that can hold counts: from the history start to today (I.history). */
+final class CountedRange {
+
+	public function __construct(
+		public readonly Day $first,
+		public readonly Day $last,
+		public readonly bool $before_history,
+		public readonly bool $so_far
+	) {}
+
+	public function is_empty(): bool {
+		return $this->first->after( $this->last );
+	}
+}
+
 /** A unit plus an inclusive day range, parsed once; the list (I.admin) and the history (I.history) use it. */
 final class Period {
 
@@ -100,6 +115,20 @@ final class Period {
 
 	public function to_param(): ?string {
 		return null === $this->end ? null : self::param( $this->unit, $this->end );
+	}
+
+	/**
+	 * The period clamped to the history start (when there is one) and to today.
+	 * Not for all time, which has no days.
+	 */
+	public function counted_range( ?Day $history_start, Day $today ): CountedRange {
+		if ( null === $this->start || null === $this->end ) {
+			throw new \LogicException( 'All time has no counted range' );
+		}
+		$before_history = null !== $history_start && $this->start->before( $history_start );
+		$so_far         = $this->end->after( $today );
+
+		return new CountedRange( $before_history ? $history_start : $this->start, $so_far ? $today : $this->end, $before_history, $so_far );
 	}
 
 	/** @return array<string, string> The range as URL arguments; empty for all time. */

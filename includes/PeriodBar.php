@@ -48,8 +48,8 @@ final class PeriodBar {
 			$previous = $this->period->shift( -1 );
 			$next     = $this->period->shift( 1 );
 			echo '<span class="lvc-steps">';
-			echo $this->step( $previous, '‹', __( 'Previous', 'wp-lite-view-counter' ), null === $this->history_start || null === $previous->end || $previous->end->before( $this->history_start ) );
-			echo $this->step( $next, '›', __( 'Next', 'wp-lite-view-counter' ), null !== $next->start && $next->start->after( $this->today ) );
+			echo $this->step( $previous, '‹', __( 'Previous', 'wp-lite-view-counter' ), null === $this->history_start || $previous->counted_range( $this->history_start, $this->today )->is_empty() );
+			echo $this->step( $next, '›', __( 'Next', 'wp-lite-view-counter' ), $next->counted_range( $this->history_start, $this->today )->is_empty() );
 			echo '</span>';
 			if ( null !== $this->jump ) {
 				$args = $this->base + ( $this->range_args )( $this->jump );
