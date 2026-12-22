@@ -35,7 +35,7 @@ final class Cli {
 	}
 
 	/**
-	 * Shows the backend in use, why it is direct, buffered counts, the next flush, the table size and the first day with history.
+	 * Shows the backend in use, why it is direct, buffered counts, the next flush, the table size, the first day with history and the number of click targets.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -62,6 +62,7 @@ final class Cli {
 		\WP_CLI::line( 'next flush: ' . ( null === $r['next_flush'] ? 'not scheduled' : gmdate( 'Y-m-d H:i:s', $r['next_flush'] ) . ' UTC' ) );
 		\WP_CLI::line( 'table rows: ' . ( null === $r['rows'] ? 'table missing' : (string) $r['rows'] ) );
 		\WP_CLI::line( 'history start: ' . ( $r['history_start'] ?? 'none yet' ) );
+		\WP_CLI::line( 'click targets: ' . ( null === $r['click_targets'] ? 'table missing' : (string) $r['click_targets'] ) );
 
 		foreach ( $r['warnings'] as $warning ) {
 			\WP_CLI::warning( $warning );
@@ -171,6 +172,7 @@ final class Cli {
 	 *     next_flush: ?int,
 	 *     rows: ?int,
 	 *     history_start: ?string,
+	 *     click_targets: ?int,
 	 *     warnings: string[]
 	 * }
 	 */
@@ -187,6 +189,7 @@ final class Cli {
 			'next_flush'       => null,
 			'rows'             => null,
 			'history_start'    => null,
+			'click_targets'    => null,
 			'warnings'         => array(),
 		);
 
@@ -213,9 +216,11 @@ final class Cli {
 		$suppressed = $this->db->suppress_errors( true );
 		$rows       = $this->db->get_var( "SELECT COUNT(*) FROM `{$this->schema->table()}`" );
 		$start      = ( new History( $this->db, $this->schema ) )->start();
+		$targets    = $this->db->get_var( "SELECT COUNT(*) FROM `{$this->schema->targets_table()}`" );
 		$this->db->suppress_errors( $suppressed );
 		$r['rows']          = null === $rows ? null : (int) $rows;
 		$r['history_start'] = $start?->sql();
+		$r['click_targets'] = null === $targets ? null : (int) $targets;
 
 		return $r;
 	}

@@ -136,6 +136,20 @@ final class CliTest extends WP_UnitTestCase {
 		$this->assertContains( 'history start: 2026-12-01', self::out( 'line' ) );
 	}
 
+	public function test_status_shows_click_target_count(): void {
+		global $wpdb;
+		$this->assertSame( 0, self::cli()->report()['click_targets'] );
+		self::cli()->status();
+		$this->assertContains( 'click targets: 0', self::out( 'line' ) );
+
+		$wpdb->query( 'INSERT INTO `' . LVC\schema()->targets_table() . "` (target, kind, url, clicks) VALUES (UNHEX(MD5('a')), 2, 'https://other.com/a', 3), (UNHEX(MD5('b')), 1, 'http://example.org/b.pdf', 1)" );
+		WP_CLI::$out = array();
+
+		$this->assertSame( 2, self::cli()->report()['click_targets'] );
+		self::cli()->status();
+		$this->assertContains( 'click targets: 2', self::out( 'line' ) );
+	}
+
 	public function test_history_start_is_null_when_the_days_table_is_missing(): void {
 		global $wpdb;
 		$schema = new LVC\Schema( $wpdb, 'wptests_lvc_cli_missing' );
@@ -148,6 +162,7 @@ final class CliTest extends WP_UnitTestCase {
 		$this->assertSame( '', ob_get_clean(), 'no wpdb error HTML' );
 		$this->assertNull( $r['history_start'] );
 		$this->assertNull( $r['rows'] );
+		$this->assertNull( $r['click_targets'] );
 	}
 
 	public function test_status_warns_on_allkeys_policy(): void {

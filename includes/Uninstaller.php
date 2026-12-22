@@ -5,7 +5,7 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** Plugin removal (I.uninstall): keeps counts and history unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20, V22). */
+/** Plugin removal (I.uninstall): keeps counts, history and click tables unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20, V22). */
 final class Uninstaller {
 
 	public const REDIS_KEYS = array( RedisBuffer::PENDING, Flusher::FLUSHING, Flusher::LOCK );
@@ -33,7 +33,14 @@ final class Uninstaller {
 		}
 
 		$suppressed = $this->db->suppress_errors( true );
-		$tables     = array( $this->schema->table(), $this->schema->days_table(), $this->schema->months_table() );
+		$tables     = array(
+			$this->schema->table(),
+			$this->schema->days_table(),
+			$this->schema->months_table(),
+			$this->schema->targets_table(),
+			$this->schema->click_days_table(),
+			$this->schema->click_months_table(),
+		);
 		$dropped    = $this->db->query( 'DROP TABLE IF EXISTS `' . implode( '`, `', $tables ) . '`' );
 		$error      = $this->db->last_error;
 		$this->db->suppress_errors( $suppressed );
