@@ -8,7 +8,7 @@ A WordPress plugin that counts views of single posts and ranks posts by them, bu
 - **No postmeta writes.** Counting a view does not invalidate WordPress's cached query results.
 - **No `GROUP BY`.** Ordering by views adds one `LEFT JOIN` and nothing else.
 
-> **Status: 0.3.0, early release.** Fully tested in Docker (PHPUnit, WP-CLI and browser tests), but not yet used in production. The Powerkit adapter has not yet been tested against a real Powerkit install. Please report problems in the issue tracker.
+> **Status: 0.4.0, early release.** Fully tested in Docker (PHPUnit, WP-CLI and browser tests). Views and per-day history (0.3.0) run in production; link and download clicks (0.4.0) have run only on trial sites so far. The Powerkit adapter has not yet been tested against a real Powerkit install. Please report problems in the issue tracker.
 
 It keeps a lifetime total per post and, since 0.3.0, a count per post per day. There is no unique-visitor de-duplication and no multisite network activation. The one wp-admin screen, Dashboard › View counts (editors and admins), lists the posts of every counted post type (pages too, when counted) with their imported, counted and total views, with sort, filters, a period choice (day, month or year range) and the flush status. Its History link opens one post's daily, monthly or yearly counts (see [Per-day history](#per-day-history)).
 
@@ -243,7 +243,7 @@ From 0.3.0 the plugin also counts views per post per day and per month. Dashboar
 
 ## Link and download clicks
 
-The plugin also counts clicks on files and on links in post content. It works the same way as views: the click is sent from the browser, so pages served from a page cache are counted too.
+From 0.4.0 the plugin also counts clicks on files and on links in post content. It works the same way as views: the click is sent from the browser, so pages served from a page cache are counted too.
 
 **What is counted**
 
