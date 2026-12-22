@@ -197,19 +197,97 @@ final class ViewsTable extends \WP_List_Table {
 		foreach ( $base + array( ViewsRequest::PERIOD_PARAM => $unit->value ) as $name => $value ) {
 			printf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );
 		}
-		$attrs = match ( $unit ) {
-			Unit::Day   => array( 'date', 'max="' . esc_attr( $this->today->sql() ) . '"' ),
-			Unit::Month => array( 'month', 'max="' . esc_attr( substr( $this->today->sql(), 0, 7 ) ) . '"' ),
-			default     => array( 'number', 'min="1000" max="' . esc_attr( substr( $this->today->sql(), 0, 4 ) ) . '" step="1"' ),
-		};
-		$input = static function ( string $name, string $label, string $value ) use ( $attrs ): void {
-			printf( '<label class="screen-reader-text" for="%1$s">%2$s</label><input id="%1$s" type="%3$s" %6$s name="%4$s" value="%5$s" required>', esc_attr( 'lvc-' . $name ), esc_html( $label ), esc_attr( $attrs[0] ), esc_attr( $name ), esc_attr( $value ), $attrs[1] );
+		$input = function ( string $name, string $label, string $value ) use ( $unit ): void {
+			$id = esc_attr( 'lvc-' . $name );
+			if ( Unit::Day === $unit ) {
+				printf( '<label class="screen-reader-text" for="%1$s">%2$s</label><input id="%1$s" type="date" max="%5$s" name="%3$s" value="%4$s" required>', $id, esc_html( $label ), esc_attr( $name ), esc_attr( $value ), esc_attr( $this->today->sql() ) );
+				return;
+			}
+			printf( '<label class="screen-reader-text" for="%1$s">%2$s</label><select id="%1$s" name="%3$s">', $id, esc_html( $label ), esc_attr( $name ) );
+			foreach ( $this->bound_options( $unit, array( (string) $this->request->period->from_param(), (string) $this->request->period->to_param() ) ) as $option => $text ) {
+				printf( '<option value="%s"%s>%s</option>', esc_attr( $option ), selected( $option, $value, false ), esc_html( $text ) );
+			}
+			echo '</select>';
 		};
 		echo '<span aria-hidden="true">' . esc_html__( 'From', 'wp-lite-view-counter' ) . '</span>';
 		$input( ViewsRequest::FROM_PARAM, __( 'From', 'wp-lite-view-counter' ), (string) $period->from_param() );
 		echo '<span aria-hidden="true">' . esc_html__( 'to', 'wp-lite-view-counter' ) . '</span>';
 		$input( ViewsRequest::TO_PARAM, __( 'To', 'wp-lite-view-counter' ), (string) $period->to_param() );
 		echo '<button type="submit" class="button">' . esc_html__( 'Go', 'wp-lite-view-counter' ) . '</button></form>';
+	}
+
+	/**
+	 * Month and Year choices, oldest first, as `YYYY-MM` / `YYYY` => label. Years run from the earlier of
+	 * the history start and the first published counted post, through this year (months: through this month);
+	 * the chosen bounds are always included, even outside that.
+	 *
+	 * @param string[] $chosen
+	 * @return array<string, string>
+	 */
+	private function bound_options( Unit $unit, array $chosen ): array {
+		$first = (int) substr( $this->today->sql(), 0, 4 );
+		if ( null !== $this->history_start ) {
+			$first = min( $first, (int) substr( $this->history_start->sql(), 0, 4 ) );
+		}
+		$marks = array_fill( 0, count( $this->types ), '%s' );
+		$post  = $this->db->get_var( $this->db->prepare( "SELECT MIN(post_date) FROM {$this->db->posts} WHERE post_status = 'publish' AND post_type IN (" . implode( ',', $marks ) . ')', ...$this->types ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		if ( is_string( $post ) && 1 === preg_match( '/^(\d{4})-/', $post, $m ) && (int) $m[1] > 0 ) {
+			$first = min( $first, (int) $m[1] );
+		}
+
+		$values = array();
+		foreach ( range( $first, (int) substr( $this->today->sql(), 0, 4 ) ) as $year ) {
+			if ( Unit::Year === $unit ) {
+				$values[] = (string) $year;
+				continue;
+			}
+			foreach ( range( 1, 12 ) as $month ) {
+				$value = sprintf( '%04d-%02d', $year, $month );
+				if ( $value <= substr( $this->today->sql(), 0, 7 ) ) {
+					$values[] = $value;
+				}
+			}
+		}
+		$values = array_values( array_unique( array_merge( $values, array_filter( $chosen ) ) ) );
+		sort( $values );
+
+		$options = array();
+		foreach ( $values as $value ) {
+			$options[ $value ] = Unit::Year === $unit ? $value : (string) wp_date( 'F Y', (int) strtotime( $value . '-01 00:00:00 UTC' ), new \DateTimeZone( 'UTC' ) );
+		}
+
+		return $options;
+	}
+
+	/** Names the range and the site timezone; only with a period (I.admin). */
+	public function period_footer(): void {
+		$period = $this->request->period;
+		if ( ! $this->in_period() || null === $period->start || null === $period->end ) {
+			return;
+		}
+		$partial = $period->end->sql() > $this->today->sql();
+		$last    = $partial ? $this->today : $period->end;
+		$first   = $period->start->sql() > $last->sql() ? $last : $period->start;
+		$zone    = wp_timezone_string();
+		if ( str_contains( $zone, '/' ) ) {
+			$name = str_replace( '_', ' ', (string) substr( (string) strrchr( $zone, '/' ), 1 ) );
+		} elseif ( 1 === preg_match( '/^([+-])(\d{2}):(\d{2})$/', $zone, $m ) ) {
+			$name = '+00:00' === $zone ? 'UTC' : 'UTC' . $m[1] . (int) $m[2] . ( '00' === $m[3] ? '' : ':' . $m[3] );
+		} else {
+			$name = 'UTC';
+		}
+
+		echo '<p class="lvc-note lvc-footer">' . esc_html(
+			sprintf(
+				/* translators: 1: the period, such as "Sep–Dec 2026"; 2: first day; 3: last day; 4: " (so far)" when the range reaches past today; 5: the site timezone, such as "Bangkok" or "UTC+7" */
+				__( 'Views · %1$s = views counted %2$s – %3$s%4$s, %5$s time.', 'wp-lite-view-counter' ),
+				$period->label(),
+				Period::day_label( $first ),
+				Period::day_label( $last ),
+				$partial ? __( ' (so far)', 'wp-lite-view-counter' ) : '',
+				$name
+			)
+		) . '</p>';
 	}
 
 	/** @param array<string, string> $base */

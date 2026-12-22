@@ -312,6 +312,7 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '#href="[^"]*lvc_period=month[^"]*"[^>]*>Month<#', $html );
 		$this->assertMatchesRegularExpression( '#<input[^>]*name="lvc_from"[^>]*value="2026-12-01"#', $html );
 		$this->assertMatchesRegularExpression( '#<input id="lvc-lvc_from" type="date"#', $html );
+		$this->assertStringNotContainsString( '<select id="lvc-lvc_from"', $html, 'Day keeps the date input' );
 		$this->assertMatchesRegularExpression( '#<input type="hidden" name="s" value="a">#', $html, 'the range form keeps the search' );
 	}
 
@@ -355,5 +356,78 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( 'Views · ' . $label, $html );
 		$this->assertStringContainsString( 'With views in ' . $label, $html );
 		$this->assertDoesNotMatchRegularExpression( '#<th[^>]*column-period#', $this->render( array( 'lvc_period' => array( 'day' ) ) ), 'an array param is All time' );
+	}
+
+	/** @return array<string, string> option value => selected? '1' : '' for the select with this id */
+	private function options( string $html, string $id ): array {
+		$this->assertSame( 1, preg_match( '#<select id="' . $id . '" name="[^"]+">(.*?)</select>#s', $html, $m ), $id );
+		preg_match_all( '#<option value="([^"]+)"( selected=.selected.)?>([^<]+)</option>#', $m[1], $o, PREG_SET_ORDER );
+		$out = array();
+		foreach ( $o as $row ) {
+			$out[ $row[1] ] = array( '' !== $row[2], $row[3] );
+		}
+
+		return $out;
+	}
+
+	public function test_month_bounds_are_selects_with_the_param_form_as_value(): void {
+		$this->fixture();
+		$html = $this->render( array( 'lvc_period' => 'month', 'lvc_from' => '2026-09', 'lvc_to' => '2026-12' ) );
+
+		$this->assertStringNotContainsString( 'type="month"', $html );
+		$from = $this->options( $html, 'lvc-lvc_from' );
+		$to   = $this->options( $html, 'lvc-lvc_to' );
+		$this->assertSame( array( true, 'September 2026' ), $from['2026-09'] );
+		$this->assertSame( array( false, 'October 2026' ), $from['2026-10'] );
+		$this->assertSame( array( true, 'December 2026' ), $to['2026-12'] );
+		$this->assertSame( array( '2026-09' ), array_keys( array_filter( $from, static fn ( array $o ): bool => $o[0] ) ) );
+		$this->assertMatchesRegularExpression( '#^\d{4}-\d{2}$#', array_key_first( $from ) );
+		$this->assertSame( array_keys( $from ), array_values( array_unique( array_keys( $from ) ) ) );
+		$sorted = array_keys( $from );
+		sort( $sorted );
+		$this->assertSame( $sorted, array_keys( $from ), 'oldest first' );
+		$this->assertStringNotContainsString( 'type="number"', $html );
+	}
+
+	public function test_year_bounds_are_selects_and_keep_a_chosen_year_outside_the_range(): void {
+		$this->fixture();
+		$html = $this->render( array( 'lvc_period' => 'year', 'lvc_from' => '1999', 'lvc_to' => '2026' ) );
+
+		$from = $this->options( $html, 'lvc-lvc_from' );
+		$this->assertSame( array( true, '1999' ), $from['1999'] );
+		$this->assertSame( array( true, '2026' ), $this->options( $html, 'lvc-lvc_to' )['2026'] );
+		$this->assertSame( '1999', (string) array_key_first( $from ), 'a chosen bound before the range is still listed' );
+		$this->assertSame( (string) wp_date( 'Y' ), (string) array_key_last( $from ), 'ends this year' );
+		$this->assertStringNotContainsString( 'type="number"', $html );
+
+		$html = $this->render( array( 'lvc_period' => 'month', 'lvc_from' => '2099-05', 'lvc_to' => '2099-06' ) );
+		$this->assertSame( array( true, 'May 2099' ), $this->options( $html, 'lvc-lvc_from' )['2099-05'], 'a future bound stays selectable' );
+	}
+
+	public function test_range_starts_at_the_earliest_published_post_year(): void {
+		$id = $this->post( 'Old' );
+		wp_update_post( array( 'ID' => $id, 'post_date' => '2012-03-04 10:00:00', 'post_date_gmt' => '2012-03-04 03:00:00' ) );
+		$html = $this->render( array( 'lvc_period' => 'year' ) );
+
+		$this->assertSame( '2012', (string) array_key_first( $this->options( $html, 'lvc-lvc_from' ) ) );
+	}
+
+	public function test_footer_names_the_range_and_the_site_timezone_only_with_a_period(): void {
+		$this->fixture();
+		update_option( 'timezone_string', 'Asia/Bangkok' );
+
+		$html = $this->render( array( 'lvc_period' => 'month', 'lvc_from' => '2026-09', 'lvc_to' => '2026-10' ) );
+		$this->assertStringContainsString( '<p class="lvc-note lvc-footer">Views · Sep–Oct 2026 = views counted 1 Sep 2026 – 31 Oct 2026, Bangkok time.</p>', $html );
+
+		$html = $this->render( array( 'lvc_period' => 'year', 'lvc_from' => '2026', 'lvc_to' => '2026' ) );
+		$this->assertMatchesRegularExpression( '#lvc-footer">Views · 2026 = views counted 1 Jan 2026 – [^<]+ \(so far\), Bangkok time\.#', $html );
+
+		update_option( 'timezone_string', '' );
+		update_option( 'gmt_offset', '5.5' );
+		$this->assertStringContainsString( ', UTC+5:30 time.', $this->render( array( 'lvc_period' => 'day', 'lvc_from' => '2026-12-01', 'lvc_to' => '2026-12-02' ) ) );
+		update_option( 'gmt_offset', '0' );
+		$this->assertStringContainsString( ', UTC time.', $this->render( array( 'lvc_period' => 'day', 'lvc_from' => '2026-12-01', 'lvc_to' => '2026-12-02' ) ) );
+
+		$this->assertStringNotContainsString( 'lvc-footer', $this->render( array() ), 'absent for All time' );
 	}
 }
