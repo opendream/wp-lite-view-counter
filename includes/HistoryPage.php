@@ -106,10 +106,10 @@ final class HistoryPage {
 			$this->link_args() + array( HistoryRequest::VIEW_PARAM => $request->view->value ),
 			static fn ( Period $p ): array => array( ViewsRequest::FROM_PARAM => (string) $p->from_param(), ViewsRequest::TO_PARAM => (string) $p->to_param() ),
 			function () use ( $start, $post ): int {
-				$year = (int) substr( $this->today->sql(), 0, 4 );
+				$year = $this->today->year();
 				$year = min( $year, (int) substr( $post->post_date, 0, 4 ) ?: $year );
 
-				return null === $start ? $year : min( $year, (int) substr( $start->sql(), 0, 4 ) );
+				return null === $start ? $year : min( $year, $start->year() );
 			},
 			array(),
 			HistoryRequest::default_period( $request->view, $this->today, static fn (): ?Day => $start ),
@@ -127,27 +127,22 @@ final class HistoryPage {
 			return array();
 		}
 		$out   = array();
-		$until = min( $period->end->sql(), $this->today->sql() );
-		$date  = new \DateTimeImmutable( $period->start->sql(), new \DateTimeZone( 'UTC' ) );
+		$until = $period->end->after( $this->today ) ? $this->today : $period->end;
 		$step  = match ( $period->unit ) {
 			Unit::Day   => '+1 day',
 			Unit::Month => '+1 month',
 			default     => '+1 year',
 		};
-		for ( ; $date->format( 'Y-m-d' ) <= $until; $date = $date->modify( $step ) ) {
-			$first = Day::from_sql( $date->format( 'Y-m-d' ) );
+		for ( $first = $period->start; null !== $first && ! $first->after( $until ); $first = Day::from_date( $first->date()->modify( $step ) ) ) {
 			$last  = match ( $period->unit ) {
 				Unit::Day   => $first,
-				Unit::Month => Day::from_sql( $date->modify( 'last day of this month' )->format( 'Y-m-d' ) ),
-				default     => Day::from_sql( $date->format( 'Y' ) . '-12-31' ),
+				Unit::Month => $first->last_of_month(),
+				default     => $first->last_of_year(),
 			};
-			if ( null === $first || null === $last ) {
-				break;
-			}
 			$key   = match ( $period->unit ) {
 				Unit::Day   => $first->sql(),
 				Unit::Month => $first->month_sql(),
-				default     => substr( $first->sql(), 0, 4 ),
+				default     => (string) $first->year(),
 			};
 			$out[] = array( 'key' => $key, 'first' => $first, 'last' => $last );
 		}
@@ -178,7 +173,7 @@ final class HistoryPage {
 		echo '<table class="widefat striped lvc-history"><thead><tr><th scope="col">' . esc_html( $heads[ $unit->value ] ) . '</th><th scope="col">' . esc_html__( 'Views', 'wp-lite-view-counter' ) . '</th></tr></thead><tbody>';
 		$sum = 0;
 		foreach ( $rows as $row ) {
-			$empty = null === $start || $row['last']->sql() < $start->sql();
+			$empty = null === $start || $row['last']->before( $start );
 			if ( $empty ) {
 				printf( '<tr class="lvc-nohistory"><th scope="row">%s</th><td><span class="lvc-muted">%s</span></td></tr>', esc_html( $this->label( $row, null ) ), esc_html__( 'no history', 'wp-lite-view-counter' ) );
 				continue;
@@ -205,21 +200,21 @@ final class HistoryPage {
 	/** @param array{key: string, first: Day, last: Day} $row */
 	private function label( array $row, ?Day $start ): string {
 		$text = match ( $this->request->period->unit ) {
-			Unit::Day   => Period::day_label( $row['first'], 'D j M Y' ),
-			Unit::Month => Period::day_label( $row['first'], 'F Y' ),
-			default     => substr( $row['first']->sql(), 0, 4 ),
+			Unit::Day   => $row['first']->format( 'D j M Y' ),
+			Unit::Month => $row['first']->format( 'F Y' ),
+			default     => (string) $row['first']->year(),
 		};
 		if ( Unit::Day === $this->request->period->unit ) {
 			return $text;
 		}
-		if ( null !== $start && $row['first']->sql() < $start->sql() && $start->sql() <= $row['last']->sql() ) {
+		if ( null !== $start && $row['first']->before( $start ) && ! $start->after( $row['last'] ) ) {
 			return $text . ' · ' . sprintf(
 				/* translators: %s: a day such as "21 Dec" */
 				__( 'from %s', 'wp-lite-view-counter' ),
-				Period::day_label( $start, 'j M' )
+				$start->format( 'j M' )
 			);
 		}
-		if ( $row['last']->sql() > $this->today->sql() ) {
+		if ( $row['last']->after( $this->today ) ) {
 			return $text . ' · ' . __( 'so far', 'wp-lite-view-counter' );
 		}
 
@@ -233,12 +228,12 @@ final class HistoryPage {
 	private function row_url( array $row ): ?array {
 		switch ( $this->request->view ) {
 			case HistoryView::Monthly:
-				$period = Period::parse( Unit::Day, $row['first']->sql(), $row['last']->sql(), $this->today );
+				$period = Period::between( Unit::Day, $row['first'], $row['last'], $this->today );
 				$view   = HistoryView::Daily;
 				$word   = __( 'Daily', 'wp-lite-view-counter' );
 				break;
 			case HistoryView::Yearly:
-				$period = Period::parse( Unit::Month, substr( $row['first']->sql(), 0, 7 ), substr( $row['last']->sql(), 0, 7 ), $this->today );
+				$period = Period::between( Unit::Month, $row['first'], $row['last'], $this->today );
 				$view   = HistoryView::Monthly;
 				$word   = __( 'Monthly', 'wp-lite-view-counter' );
 				break;
@@ -258,11 +253,11 @@ final class HistoryPage {
 		$end    = $period->end;
 		$note   = '';
 		if ( null !== $start && null !== $period->start && null !== $end ) {
-			$first = $period->start->sql() < $start->sql() ? $start : $period->start;
-			$last  = $end->sql() > $this->today->sql() ? $this->today : $end;
-			if ( $first->sql() <= $last->sql() && ( $first !== $period->start || $last !== $end ) ) {
-				$same = substr( $first->sql(), 0, 4 ) === substr( $last->sql(), 0, 4 );
-				$fmt  = static fn ( Day $d ): string => Period::day_label( $d, $same ? 'j M' : 'j M Y' );
+			$first = $period->start->before( $start ) ? $start : $period->start;
+			$last  = $end->after( $this->today ) ? $this->today : $end;
+			if ( ! $first->after( $last ) && ( $first !== $period->start || $last !== $end ) ) {
+				$same = $first->year() === $last->year();
+				$fmt  = static fn ( Day $d ): string => $d->format( $same ? 'j M' : 'j M Y' );
 				$note = ' (' . $fmt( $first ) . ' – ' . $fmt( $last ) . ( $last !== $end ? ' ' . __( 'so far', 'wp-lite-view-counter' ) : '' ) . ')';
 			}
 		}
@@ -277,7 +272,7 @@ final class HistoryPage {
 				/* translators: 1: total views, 2: imported views, 3: counted views */
 				? sprintf( __( 'History has not started yet. All %1$s views in the total have no dates: %2$s imported and %3$s counted.', 'wp-lite-view-counter' ), number_format_i18n( $counts['total'] ), $imported, number_format_i18n( $counts['views'] ) )
 				/* translators: 1: imported views, 2: a date such as "1 Jan 2026" */
-				: sprintf( __( '%1$s imported views have no dates, and neither do views counted before history began on %2$s. Both are in the total but not in this table.', 'wp-lite-view-counter' ), $imported, Period::day_label( $start ) )
+				: sprintf( __( '%1$s imported views have no dates, and neither do views counted before history began on %2$s. Both are in the total but not in this table.', 'wp-lite-view-counter' ), $imported, $start->format() )
 		) . '</p>';
 	}
 

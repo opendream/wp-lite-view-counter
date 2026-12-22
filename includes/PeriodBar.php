@@ -53,8 +53,8 @@ final class PeriodBar {
 			$previous = $this->period->shift( -1 );
 			$next     = $this->period->shift( 1 );
 			echo '<span class="lvc-steps">';
-			echo $this->step( $previous, '‹', __( 'Previous', 'wp-lite-view-counter' ), null === $this->history_start || (string) $previous->end?->sql() < $this->history_start->sql() );
-			echo $this->step( $next, '›', __( 'Next', 'wp-lite-view-counter' ), (string) $next->start?->sql() > $this->today->sql() );
+			echo $this->step( $previous, '‹', __( 'Previous', 'wp-lite-view-counter' ), null === $this->history_start || null === $previous->end || $previous->end->before( $this->history_start ) );
+			echo $this->step( $next, '›', __( 'Next', 'wp-lite-view-counter' ), null !== $next->start && $next->start->after( $this->today ) );
 			echo '</span>';
 			if ( null !== $this->jump ) {
 				$args = $this->base + ( $this->range_args )( $this->jump );
@@ -104,7 +104,7 @@ final class PeriodBar {
 		if ( null !== $this->options ) {
 			return $this->options;
 		}
-		$this_year = (int) substr( $this->today->sql(), 0, 4 );
+		$this_year = $this->today->year();
 		$values    = array();
 		foreach ( range( min( $this_year, ( $this->first_year )() ), $this_year ) as $year ) {
 			if ( Unit::Year === $unit ) {
@@ -113,7 +113,7 @@ final class PeriodBar {
 			}
 			foreach ( range( 1, 12 ) as $month ) {
 				$value = sprintf( '%04d-%02d', $year, $month );
-				if ( $value <= substr( $this->today->sql(), 0, 7 ) ) {
+				if ( $value <= sprintf( '%04d-%02d', $this_year, $this->today->month() ) ) {
 					$values[] = $value;
 				}
 			}

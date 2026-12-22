@@ -162,9 +162,9 @@ final class ViewsTable extends \WP_List_Table {
 	}
 
 	private function first_year(): int {
-		$first = (int) substr( $this->today->sql(), 0, 4 );
+		$first = $this->today->year();
 		if ( null !== $this->history_start ) {
-			$first = min( $first, (int) substr( $this->history_start->sql(), 0, 4 ) );
+			$first = min( $first, $this->history_start->year() );
 		}
 		$post  = $this->db->get_var( $this->db->prepare( "SELECT MIN(post_date) FROM %i WHERE post_status = 'publish' AND post_type IN (" . implode( ',', array_fill( 0, count( $this->types ), '%s' ) ) . ')', $this->db->posts, ...$this->types ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 		if ( is_string( $post ) && 1 === preg_match( '/^(\d{4})-/', $post, $m ) && (int) $m[1] > 0 ) {
@@ -179,9 +179,9 @@ final class ViewsTable extends \WP_List_Table {
 		if ( ! $this->in_period() || null === $period->start || null === $period->end ) {
 			return;
 		}
-		$partial = $period->end->sql() > $this->today->sql();
+		$partial = $period->end->after( $this->today );
 		$last    = $partial ? $this->today : $period->end;
-		$first   = $period->start->sql() > $last->sql() ? $last : $period->start;
+		$first   = $period->start->after( $last ) ? $last : $period->start;
 		$zone    = wp_timezone_string();
 		if ( str_contains( $zone, '/' ) ) {
 			$name = str_replace( '_', ' ', (string) substr( (string) strrchr( $zone, '/' ), 1 ) );
@@ -196,8 +196,8 @@ final class ViewsTable extends \WP_List_Table {
 				/* translators: 1: the period, such as "Sep–Dec 2026"; 2: first day; 3: last day; 4: " (so far)" when the range reaches past today; 5: the site timezone, such as "Bangkok" or "UTC+7" */
 				__( 'Views · %1$s = views counted %2$s – %3$s%4$s, %5$s time.', 'wp-lite-view-counter' ),
 				$period->label(),
-				Period::day_label( $first ),
-				Period::day_label( $last ),
+				$first->format(),
+				$last->format(),
 				$partial ? __( ' (so far)', 'wp-lite-view-counter' ) : '',
 				$name
 			)
@@ -213,13 +213,13 @@ final class ViewsTable extends \WP_List_Table {
 			null === $start
 				? __( 'Per-period counts have not started yet. Imported counts have no dates.', 'wp-lite-view-counter' )
 				/* translators: %s: a date such as "1 Jan 2026" */
-				: sprintf( __( 'Per-period counts start on %s. Imported counts have no dates.', 'wp-lite-view-counter' ), Period::day_label( $start ) )
+				: sprintf( __( 'Per-period counts start on %s. Imported counts have no dates.', 'wp-lite-view-counter' ), $start->format() )
 		) . '</p>';
 		$first = $this->request->period->start;
-		if ( null !== $first && null !== $start && $first->sql() < $start->sql() ) {
+		if ( null !== $first && null !== $start && $first->before( $start ) ) {
 			echo '<div class="notice notice-info inline" role="status"><p>' . esc_html(
 				/* translators: %s: a date such as "1 Jan 2026" */
-				sprintf( __( 'Range starts before history began on %s; earlier views are not dated. Total still includes every view.', 'wp-lite-view-counter' ), Period::day_label( $start ) )
+				sprintf( __( 'Range starts before history began on %s; earlier views are not dated. Total still includes every view.', 'wp-lite-view-counter' ), $start->format() )
 			) . '</p></div>';
 		}
 	}

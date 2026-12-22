@@ -30,6 +30,45 @@ final class Day {
 		return 1 === preg_match( '/^(\d{4})-(\d{2})-(\d{2})$/', $ymd, $m ) ? self::from_key( $m[1] . $m[2] . $m[3] ) : null;
 	}
 
+	/** Null outside the years 1000 to 9999, where a day is not valid (see from_key). */
+	public static function from_date( \DateTimeImmutable $date ): ?self {
+		return self::from_sql( $date->format( 'Y-m-d' ) );
+	}
+
+	/** Midnight UTC, for date arithmetic that must not follow the server timezone. */
+	public function date(): \DateTimeImmutable {
+		return new \DateTimeImmutable( $this->ymd . ' 00:00:00', new \DateTimeZone( 'UTC' ) );
+	}
+
+	public function year(): int {
+		return (int) substr( $this->ymd, 0, 4 );
+	}
+
+	public function month(): int {
+		return (int) substr( $this->ymd, 5, 2 );
+	}
+
+	public function is_first_of_month(): bool {
+		return '01' === substr( $this->ymd, 8, 2 );
+	}
+
+	public function is_last_of_month(): bool {
+		return $this->ymd === $this->last_of_month()->ymd;
+	}
+
+	public function before( self $other ): bool {
+		return $this->ymd < $other->ymd;
+	}
+
+	public function after( self $other ): bool {
+		return $this->ymd > $other->ymd;
+	}
+
+	/** The day in the site language, such as `j M Y`. */
+	public function format( string $format = 'j M Y' ): string {
+		return (string) wp_date( $format, $this->date()->getTimestamp(), new \DateTimeZone( 'UTC' ) );
+	}
+
 	public function key(): string {
 		return str_replace( '-', '', $this->ymd );
 	}
@@ -48,6 +87,10 @@ final class Day {
 
 	public function last_of_month(): self {
 		return new self( gmdate( 'Y-m-t', (int) strtotime( $this->ymd . ' UTC' ) ) );
+	}
+
+	public function last_of_year(): self {
+		return new self( substr( $this->ymd, 0, 4 ) . '-12-31' );
 	}
 
 	public function next_month(): self {

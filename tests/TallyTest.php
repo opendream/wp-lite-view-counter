@@ -28,6 +28,27 @@ final class TallyTest extends WP_UnitTestCase {
 		$this->assertSame( '2026-12-01', $day->month_sql() );
 	}
 
+	public function test_day_date_arithmetic(): void {
+		$mid   = Day::from_key( '20280215' );
+		$first = Day::from_key( '20261201' );
+		$last  = Day::from_key( '20280229' );
+
+		$this->assertSame( array( 2028, 2 ), array( $mid->year(), $mid->month() ) );
+		$this->assertSame( array( false, false ), array( $mid->is_first_of_month(), $mid->is_last_of_month() ) );
+		$this->assertSame( array( true, false ), array( $first->is_first_of_month(), $first->is_last_of_month() ) );
+		$this->assertSame( array( false, true ), array( $last->is_first_of_month(), $last->is_last_of_month() ), 'leap day' );
+		$this->assertTrue( $first->before( $mid ) );
+		$this->assertTrue( $mid->after( $first ) );
+		$this->assertFalse( $mid->before( $mid ) || $mid->after( $mid ) );
+		$this->assertSame( '2028-12-31', $mid->last_of_year()->sql() );
+		$this->assertSame( '2028-02-15', $mid->date()->format( 'Y-m-d' ) );
+		$this->assertSame( '2028-02-16', Day::from_date( $mid->date()->modify( '+1 day' ) )->sql() );
+		$this->assertNull( Day::from_date( new DateTimeImmutable( '0999-12-31' ) ) );
+		$this->assertNull( Day::from_date( ( new DateTimeImmutable( '9999-12-31' ) )->modify( '+1 day' ) ) );
+		$this->assertSame( '15 Feb 2028', $mid->format() );
+		$this->assertSame( 'Tue 15 Feb', $mid->format( 'D j M' ) );
+	}
+
 	/** @dataProvider bad_keys */
 	public function test_day_rejects_anything_but_a_real_date( string $key ): void {
 		$this->assertNull( Day::from_key( $key ) );

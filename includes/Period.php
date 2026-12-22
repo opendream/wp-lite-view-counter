@@ -37,51 +37,50 @@ final class Period {
 		$current = self::bound( $unit, self::param( $unit, $today ) ) ?? $today;
 		$from    = self::bound( $unit, $from ) ?? $current;
 		$to      = self::bound( $unit, $to ) ?? $current;
-		if ( $to->sql() < $from->sql() ) {
+		if ( $to->before( $from ) ) {
 			[ $from, $to ] = array( $to, $from );
 		}
 		return new self( $unit, $from, self::last_day( $unit, $to ) );
+	}
+
+	/** The period of `$unit` that runs from the bucket holding `$from` to the one holding `$to`. */
+	public static function between( Unit $unit, Day $from, Day $to, Day $today ): self {
+		return self::parse( $unit, self::param( $unit, $from ), self::param( $unit, $to ), $today );
 	}
 
 	public function shift( int $dir ): self {
 		if ( null === $this->start || null === $this->end ) {
 			return $this;
 		}
-		$s = $this->date( $this->start );
-		$e = $this->date( $this->end );
-		if ( Unit::Day === $this->unit && ! $this->covers_whole_months() ) {
-			$days  = (int) $s->diff( $e )->days + 1;
+		$s = $this->start->date();
+		$e = $this->end->date();
+		if ( Unit::Day === $this->unit && ! ( $this->start->is_first_of_month() && $this->end->is_last_of_month() ) ) {
+			$days  = $this->days();
 			$start = $s->modify( sprintf( '%+d days', $dir * $days ) );
 			$end   = $e->modify( sprintf( '%+d days', $dir * $days ) );
 		} else {
 			$step   = Unit::Year === $this->unit ? 12 : 1;
-			$months = ( (int) $e->format( 'Y' ) - (int) $s->format( 'Y' ) ) * 12 + (int) $e->format( 'n' ) - (int) $s->format( 'n' ) + 1;
+			$months = ( $this->end->year() - $this->start->year() ) * 12 + $this->end->month() - $this->start->month() + 1;
 			$by     = sprintf( '%+d months', $dir * intdiv( $months, $step ) * $step );
 			$start  = $s->modify( $by );
 			$end    = $e->modify( 'first day of this month' )->modify( $by )->modify( 'last day of this month' );
 		}
-		$day_start = Day::from_sql( $start->format( 'Y-m-d' ) );
-		$day_end   = Day::from_sql( $end->format( 'Y-m-d' ) );
+		$day_start = Day::from_date( $start );
+		$day_end   = Day::from_date( $end );
 
 		return null === $day_start || null === $day_end ? $this : new self( $this->unit, $day_start, $day_end );
-	}
-
-	private function covers_whole_months(): bool {
-		return null !== $this->start && null !== $this->end
-			&& $this->start->sql() === $this->start->month_sql()
-			&& $this->end->sql() === $this->end->last_of_month()->sql();
 	}
 
 	public function last_days( int $n ): self {
 		if ( Unit::Day !== $this->unit || null === $this->start || null === $this->end ) {
 			return $this;
 		}
-		$start = $this->date( $this->end )->modify( sprintf( '-%d days', max( 0, $n - 1 ) ) );
-		if ( $start <= $this->date( $this->start ) ) {
+		$start = Day::from_date( $this->end->date()->modify( sprintf( '-%d days', max( 0, $n - 1 ) ) ) );
+		if ( null === $start || ! $start->after( $this->start ) ) {
 			return $this;
 		}
 
-		return new self( $this->unit, Day::from_sql( $start->format( 'Y-m-d' ) ) ?? $this->start, $this->end );
+		return new self( $this->unit, $start, $this->end );
 	}
 
 	public function days(): int {
@@ -89,7 +88,7 @@ final class Period {
 			return 0;
 		}
 
-		return (int) $this->date( $this->start )->diff( $this->date( $this->end ) )->days + 1;
+		return (int) $this->start->date()->diff( $this->end->date() )->days + 1;
 	}
 
 	public function from_param(): ?string {
@@ -104,51 +103,40 @@ final class Period {
 		if ( null === $this->start || null === $this->end ) {
 			return '';
 		}
-		$s = $this->date( $this->start );
-		$e = $this->date( $this->end );
-		$f = static fn ( \DateTimeImmutable $d, string $format ): string => (string) wp_date( $format, $d->getTimestamp(), new \DateTimeZone( 'UTC' ) );
+		$s = $this->start;
+		$e = $this->end;
 
-		$same_year  = $s->format( 'Y' ) === $e->format( 'Y' );
-		$same_month = $same_year && $s->format( 'm' ) === $e->format( 'm' );
+		$same_year  = $s->year() === $e->year();
+		$same_month = $same_year && $s->month() === $e->month();
 
 		switch ( $this->unit ) {
 			case Unit::Day:
-				if ( $s == $e ) {
-					return $f( $s, 'j M Y' );
+				if ( ! $s->before( $e ) ) {
+					return $s->format( 'j M Y' );
 				}
 				if ( $same_month ) {
-					return $f( $s, 'j' ) . '–' . $f( $e, 'j M Y' );
+					return $s->format( 'j' ) . '–' . $e->format( 'j M Y' );
 				}
 				return $same_year
-					? $f( $s, 'j M' ) . ' – ' . $f( $e, 'j M Y' )
-					: $f( $s, 'j M Y' ) . ' – ' . $f( $e, 'j M Y' );
+					? $s->format( 'j M' ) . ' – ' . $e->format( 'j M Y' )
+					: $s->format( 'j M Y' ) . ' – ' . $e->format( 'j M Y' );
 			case Unit::Month:
 				if ( $same_month ) {
-					return $f( $s, 'M Y' );
+					return $s->format( 'M Y' );
 				}
 				return $same_year
-					? $f( $s, 'M' ) . '–' . $f( $e, 'M Y' )
-					: $f( $s, 'M Y' ) . ' – ' . $f( $e, 'M Y' );
+					? $s->format( 'M' ) . '–' . $e->format( 'M Y' )
+					: $s->format( 'M Y' ) . ' – ' . $e->format( 'M Y' );
 			default:
-				return $same_year ? $s->format( 'Y' ) : $s->format( 'Y' ) . '–' . $e->format( 'Y' );
+				return $same_year ? (string) $s->year() : $s->year() . '–' . $e->year();
 		}
-	}
-
-	public static function day_label( Day $day, string $format = 'j M Y' ): string {
-		$date = new \DateTimeImmutable( $day->sql() . ' 00:00:00', new \DateTimeZone( 'UTC' ) );
-
-		return (string) wp_date( $format, $date->getTimestamp(), new \DateTimeZone( 'UTC' ) );
-	}
-
-	private function date( Day $day ): \DateTimeImmutable {
-		return new \DateTimeImmutable( $day->sql() . ' 00:00:00', new \DateTimeZone( 'UTC' ) );
 	}
 
 	private static function param( Unit $unit, Day $day ): string {
 		return match ( $unit ) {
 			Unit::Day   => $day->sql(),
-			Unit::Month => substr( $day->sql(), 0, 7 ),
-			default     => substr( $day->sql(), 0, 4 ),
+			Unit::Month => sprintf( '%04d-%02d', $day->year(), $day->month() ),
+			default     => sprintf( '%04d', $day->year() ),
 		};
 	}
 
@@ -164,13 +152,10 @@ final class Period {
 	}
 
 	private static function last_day( Unit $unit, Day $first ): Day {
-		$d    = new \DateTimeImmutable( $first->sql(), new \DateTimeZone( 'UTC' ) );
-		$last = match ( $unit ) {
-			Unit::Day   => $d,
-			Unit::Month => $d->modify( 'last day of this month' ),
-			default     => $d->modify( 'last day of december this year' ),
+		return match ( $unit ) {
+			Unit::Day   => $first,
+			Unit::Month => $first->last_of_month(),
+			default     => $first->last_of_year(),
 		};
-
-		return Day::from_sql( $last->format( 'Y-m-d' ) ) ?? $first;
 	}
 }
