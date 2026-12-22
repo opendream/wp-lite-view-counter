@@ -44,7 +44,7 @@ final class UninstallTest extends WP_UnitTestCase {
 
 	private function drop_probe(): void {
 		global $wpdb;
-		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`, `' . self::PROBE . '_days`, `' . self::PROBE . '_months`' );
 	}
 
 	private static function host(): string {
@@ -63,15 +63,18 @@ final class UninstallTest extends WP_UnitTestCase {
 		$schema = new Schema( $wpdb, self::PROBE );
 		$this->assertTrue( $schema->install() );
 		$wpdb->query( 'INSERT INTO `' . self::PROBE . '` (post_id, initial_value, views) VALUES (5, 40, 2)' );
+		$wpdb->query( 'INSERT INTO `' . self::PROBE . "_days` (`day`, post_id, views) VALUES ('2026-12-22', 5, 2)" );
+		$wpdb->query( 'INSERT INTO `' . self::PROBE . "_months` (`month`, post_id, views) VALUES ('2026-12-01', 5, 2)" );
 		$this->own->hSet( RedisBuffer::PENDING, '5', 3 );
 		wp_schedule_event( time() + 60, 'lvc_interval', 'lvc_flush' );
 
 		return new Uninstaller( $config, $wpdb, $schema, new RedisBuffer( $config ) );
 	}
 
-	private function probe_exists(): bool {
+	private function probe_exists( string $suffix = '' ): bool {
 		global $wpdb;
-		return self::PROBE === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', self::PROBE ) );
+		$table = self::PROBE . $suffix;
+		return $table === $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) );
 	}
 
 	/** @return array<string, array{0: mixed}> */
@@ -94,6 +97,8 @@ final class UninstallTest extends WP_UnitTestCase {
 
 		$this->assertTrue( $this->probe_exists() );
 		$this->assertSame( '42', $wpdb->get_var( 'SELECT total FROM `' . self::PROBE . '` WHERE post_id = 5' ) );
+		$this->assertSame( '2', $wpdb->get_var( 'SELECT views FROM `' . self::PROBE . '_days` WHERE post_id = 5' ), 'history kept too (V20)' );
+		$this->assertSame( '2', $wpdb->get_var( 'SELECT views FROM `' . self::PROBE . '_months` WHERE post_id = 5' ) );
 		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ), 'marker kept: reinstall does not reseed (V22)' );
 		$this->assertSame( '3', $this->own->hGet( RedisBuffer::PENDING, '5' ) );
 		$this->assertFalse( wp_next_scheduled( 'lvc_flush' ) );
@@ -117,6 +122,8 @@ final class UninstallTest extends WP_UnitTestCase {
 		$this->assertTrue( $uninstaller->run() );
 
 		$this->assertFalse( $this->probe_exists() );
+		$this->assertFalse( $this->probe_exists( '_days' ) );
+		$this->assertFalse( $this->probe_exists( '_months' ) );
 		$this->assertFalse( get_option( Schema::OPTION ) );
 		$this->assertSame( 0, (int) $this->own->exists( Uninstaller::REDIS_KEYS ) );
 		$this->assertFalse( wp_next_scheduled( 'lvc_flush' ) );
@@ -133,8 +140,10 @@ final class UninstallTest extends WP_UnitTestCase {
 		remove_filter( 'query', $break );
 
 		$this->assertTrue( $this->probe_exists() );
+		$this->assertTrue( $this->probe_exists( '_days' ) );
+		$this->assertTrue( $this->probe_exists( '_months' ) );
 		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
 		$this->assertSame( '3', $this->own->hGet( RedisBuffer::PENDING, '5' ) );
-		$this->assertStringContainsString( '[lvc] uninstall: dropping ' . self::PROBE . ' failed', (string) file_get_contents( $this->log_file ) );
+		$this->assertStringContainsString( '[lvc] uninstall: dropping ' . self::PROBE . ', ' . self::PROBE . '_days, ' . self::PROBE . '_months failed', (string) file_get_contents( $this->log_file ) );
 	}
 }

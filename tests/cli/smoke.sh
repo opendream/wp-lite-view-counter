@@ -22,6 +22,7 @@ out=$(wp lvc status) || fail "status: $out"
 has "$out" 'backend: direct'
 has "$out" 'direct reason: LVC_BACKEND is direct'
 has "$out" 'table rows: '
+has "$out" 'history start: '
 
 out=$(wp lvc flush) || fail "flush on direct must exit 0: $out"
 has "$out" 'Success: Nothing to flush: backend is direct (LVC_BACKEND is direct).'
@@ -53,10 +54,11 @@ views=$(wp eval "echo lvc_get_post_views($post);" | tail -n 1)
 [ "$views" = 33 ] || fail "lvc_get_post_views($post) = $views, want 33"
 
 # Uninstall (V20, I.uninstall): --skip-delete runs uninstall.php but keeps the read-only plugin files.
-table_exists() { wp eval 'global $wpdb; echo $wpdb->get_var( "SHOW TABLES LIKE \"wp_lite_view_counts\"" ) ? "yes" : "no";' | tail -n 1; }
+table_exists() { wp eval "global \$wpdb; echo \$wpdb->get_var( 'SHOW TABLES LIKE \"wp_lite_view_counts$1\"' ) ? 'yes' : 'no';" | tail -n 1; }
+all_tables() { echo "$(table_exists ''),$(table_exists _days),$(table_exists _months)"; }
 
 wp plugin uninstall wp-lite-view-counter --deactivate --skip-delete >/dev/null || fail "uninstall (keep)"
-[ "$(table_exists)" = yes ] || fail "default uninstall dropped the table"
+[ "$(all_tables)" = yes,yes,yes ] || fail "default uninstall dropped a table (counts, _days, _months): $(all_tables)"
 wp plugin activate wp-lite-view-counter >/dev/null
 views=$(wp eval "echo lvc_get_post_views($post);" | tail -n 1)
 [ "$views" = 33 ] || fail "after keep-uninstall: lvc_get_post_views($post) = $views, want 33"
@@ -64,13 +66,13 @@ views=$(wp eval "echo lvc_get_post_views($post);" | tail -n 1)
 # Drop: same site config plus the constant (the image evals WORDPRESS_CONFIG_EXTRA at run time).
 extra="define( 'WP_HOME', 'http://localhost:8089' ); define( 'WP_SITEURL', 'http://localhost:8089' ); define( 'WP_CACHE', true ); define( 'LVC_BACKEND', 'direct' ); define( 'LVC_DROP_TABLE_ON_UNINSTALL', true );"
 docker compose --profile browser run --rm -T -e WORDPRESS_CONFIG_EXTRA="$extra" wpcli wp plugin uninstall wp-lite-view-counter --deactivate --skip-delete >/dev/null 2>&1 || fail "uninstall (drop)"
-[ "$(table_exists)" = no ] || fail "LVC_DROP_TABLE_ON_UNINSTALL=true kept the table"
+[ "$(all_tables)" = no,no,no ] || fail "LVC_DROP_TABLE_ON_UNINSTALL=true kept a table (counts, _days, _months): $(all_tables)"
 marker=$(wp option get lvc_schema_version 2>&1 || true)
 has "$marker" 'Error'
 
 # Reinstall = fresh install with the PVC table still there: table recreated and seeded (V22, acceptance 1).
 wp plugin activate wp-lite-view-counter >/dev/null
-[ "$(table_exists)" = yes ] || fail "reactivation did not recreate the table"
+[ "$(all_tables)" = yes,yes,yes ] || fail "reactivation did not recreate every table (counts, _days, _months): $(all_tables)"
 views=$(wp eval "echo lvc_get_post_views($post);" | tail -n 1)
 [ "$views" = 33 ] || fail "after reinstall: lvc_get_post_views($post) = $views, want 33 (seeded from PVC)"
 

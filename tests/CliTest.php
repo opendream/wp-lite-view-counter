@@ -92,8 +92,9 @@ final class CliTest extends WP_UnitTestCase {
 
 	public function test_status_redis_shows_pending_leftover_next_flush_and_rows(): void {
 		global $wpdb;
-		$this->own->hMSet( RedisBuffer::PENDING, array( '5' => 3, '6' => 4 ) );
-		$this->own->hMSet( Flusher::FLUSHING, array( '7' => 2 ) );
+		// Post 5 is buffered on two days and counts once; `abc` is malformed and counts nowhere.
+		$this->own->hMSet( RedisBuffer::PENDING, array( '5:20261221' => 1, '5:20261222' => 2, '6' => 4, 'abc' => 9 ) );
+		$this->own->hMSet( Flusher::FLUSHING, array( '7:20261222' => 2 ) );
 		$wpdb->query( 'INSERT INTO `' . LVC\schema()->table() . '` (post_id, views) VALUES (900001, 1)' );
 		wp_clear_scheduled_hook( 'lvc_flush' );
 		wp_schedule_single_event( 1893456000, 'lvc_flush' ); // 2030-01-01 00:00:00 UTC
@@ -119,6 +120,36 @@ final class CliTest extends WP_UnitTestCase {
 		$this->assertContains( 'next flush: 2030-01-01 00:00:00 UTC', $lines );
 		$this->assertContains( 'table rows: ' . $this->table_rows(), $lines );
 		$this->assertSame( array(), self::out( 'warning' ) );
+	}
+
+	/** I.cli: `history start` is the first day with a history row; none yet before any. */
+	public function test_status_shows_history_start(): void {
+		global $wpdb;
+		$this->assertNull( self::cli()->report()['history_start'] );
+		self::cli()->status();
+		$this->assertContains( 'history start: none yet', self::out( 'line' ) );
+
+		$days = LVC\schema()->days_table();
+		$wpdb->query( "INSERT INTO `{$days}` (`day`, post_id, views) VALUES ('2026-12-10', 5, 2), ('2026-12-01', 6, 1), ('2026-12-22', 5, 1)" );
+		WP_CLI::$out = array();
+
+		$this->assertSame( '2026-12-01', self::cli()->report()['history_start'] );
+		self::cli()->status();
+		$this->assertContains( 'history start: 2026-12-01', self::out( 'line' ) );
+	}
+
+	public function test_history_start_is_null_when_the_days_table_is_missing(): void {
+		global $wpdb;
+		$schema = new LVC\Schema( $wpdb, 'wptests_lvc_cli_missing' );
+		$config = new Config( static fn ( string $n ): mixed => 'LVC_BACKEND' === $n ? 'direct' : null, true );
+		$buffer = new RedisBuffer( $config );
+		$cli    = new Cli( $config, $buffer, new Flusher( $config, $buffer, new CountsWriter( $wpdb, $schema ) ), LVC\importer(), $schema, $wpdb );
+
+		ob_start();
+		$r = $cli->report();
+		$this->assertSame( '', ob_get_clean(), 'no wpdb error HTML' );
+		$this->assertNull( $r['history_start'] );
+		$this->assertNull( $r['rows'] );
 	}
 
 	public function test_status_warns_on_allkeys_policy(): void {
