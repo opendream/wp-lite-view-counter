@@ -23,7 +23,7 @@ has "$out" 'backend: direct'
 has "$out" 'direct reason: LVC_BACKEND is direct'
 has "$out" 'table rows: '
 has "$out" 'history start: '
-has "$out" 'click targets: 0'
+has "$out" 'click targets: ' # Not 0: the browser specs click targets on the same e2e site.
 
 out=$(wp lvc flush) || fail "flush on direct must exit 0: $out"
 has "$out" 'Success: Nothing to flush: backend is direct (LVC_BACKEND is direct).'
