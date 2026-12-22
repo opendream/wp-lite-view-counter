@@ -332,4 +332,58 @@ final class ClicksAdminTest extends WP_UnitTestCase {
 		$this->assertSame( array(), $writes );
 		$this->assertSame( $before, array( get_option( 'category_children', false ) ) );
 	}
+
+	public function test_lvc_get_clicks_finds_files_with_a_query_and_links(): void {
+		$this->fixture();
+
+		$this->assertSame( 23, lvc_get_clicks( self::UPLOADS . 'report.pdf' ) );
+		$this->assertSame( 23, lvc_get_clicks( self::UPLOADS . 'report.pdf?ver=3#top' ), 'a file URL with a query is the same target' );
+		$this->assertSame( 23, lvc_get_clicks( 'HTTP://EXAMPLE.ORG/wp-content/uploads/2026/12/report.pdf' ), 'scheme and host are case-insensitive' );
+		$this->assertSame( 204, lvc_get_clicks( 'https://other.example/a/b' ) );
+		$this->assertSame( 204, lvc_get_clicks( 'https://OTHER.example/a/b#frag' ) );
+	}
+
+	public function test_lvc_get_clicks_counts_a_link_that_keeps_its_query(): void {
+		$this->click( 'https://other.example/a?id=1', ClickKind::Link, array( '2026-11-01' => 9 ) );
+
+		$this->assertSame( 9, lvc_get_clicks( 'https://other.example/a?id=1' ) );
+		$this->assertSame( 0, lvc_get_clicks( 'https://other.example/a?id=2' ) );
+		$this->assertSame( 0, lvc_get_clicks( 'https://other.example/a' ) );
+	}
+
+	public function test_lvc_get_clicks_is_zero_for_unknown_and_invalid_urls_without_a_query_for_invalid(): void {
+		global $wpdb;
+		$this->fixture();
+		if ( ! defined( 'SAVEQUERIES' ) ) {
+			define( 'SAVEQUERIES', true );
+		}
+
+		$this->assertSame( 0, lvc_get_clicks( 'https://unknown.example/none' ) );
+		$this->assertSame( 0, lvc_get_clicks( self::UPLOADS . 'missing.pdf' ) );
+
+		$wpdb->queries = array();
+		foreach ( array( '', 'not a url', '/relative/file.pdf', 'https://', "https://x.example/\xff", 'https://x.example/with space', 'https://x.example/' . str_repeat( 'a', 2100 ) ) as $bad ) {
+			$this->assertSame( 0, lvc_get_clicks( $bad ), $bad );
+		}
+		$this->assertSame( array(), $wpdb->queries, 'an invalid URL runs no query' );
+
+		$wpdb->queries = array();
+		lvc_get_clicks( self::UPLOADS . 'report.pdf?ver=1' );
+		$this->assertCount( 1, $wpdb->queries, 'a valid URL runs one query' );
+	}
+
+	public function test_lvc_get_clicks_uses_one_hash_when_both_normalisations_agree(): void {
+		global $wpdb;
+		$this->fixture();
+		if ( ! defined( 'SAVEQUERIES' ) ) {
+			define( 'SAVEQUERIES', true );
+		}
+		$wpdb->queries = array();
+
+		lvc_get_clicks( 'https://other.example/a/b' );
+		lvc_get_clicks( 'https://other.example/a/b?x=1' );
+
+		$this->assertSame( 1, preg_match_all( "/X'[0-9a-f]{32}'/", (string) $wpdb->queries[0][0] ) );
+		$this->assertSame( 2, preg_match_all( "/X'[0-9a-f]{32}'/", (string) $wpdb->queries[1][0] ) );
+	}
 }
