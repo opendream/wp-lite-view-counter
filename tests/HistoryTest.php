@@ -220,7 +220,7 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( array(), array_values( array_filter( array_column( $mine, 0 ), static fn ( string $sql ): bool => str_contains( $sql, 'lite_view_counts' ) ) ) );
 	}
 
-	public function test_rows_reads_one_bucket_map_per_unit(): void {
+	public function test_rows_reads_one_map_per_unit_keyed_by_the_first_day_of_each_bucket(): void {
 		global $wpdb;
 		$history = new History( $wpdb, LVC\schema() );
 		$today   = self::today();
@@ -235,7 +235,7 @@ final class HistoryTest extends WP_UnitTestCase {
 			$history->rows( $this->post, Period::parse( Unit::Month, '2026-09', '2026-12', $today ) )
 		);
 		$this->assertSame(
-			array( '2025' => 10, '2026' => 369 ),
+			array( '2025-01-01' => 10, '2026-01-01' => 369 ),
 			$history->rows( $this->post, Period::parse( Unit::Year, '2024', '2026', $today ) )
 		);
 		$this->assertSame( array(), $history->rows( $this->post + 1, Period::parse( Unit::Year, '2024', '2026', $today ) ) );
