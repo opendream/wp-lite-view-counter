@@ -29,13 +29,14 @@ final class PeriodBar {
 		private array $units = array(),
 		private ?Period $jump = null,
 		private string $jump_label = '',
-		private bool $jump_off_when_current = false
+		private bool $jump_off_when_current = false,
+		private string $slug = AdminPage::SLUG
 	) {}
 
 	public function render(): void {
 		echo '<div class="lvc-period-bar">';
 		if ( array() !== $this->units ) {
-			echo '<div class="lvc-units" role="group" aria-label="' . esc_attr__( 'Count views for', 'wp-lite-view-counter' ) . '">';
+			echo '<div class="lvc-units" role="group" aria-label="' . esc_attr__( 'Period', 'wp-lite-view-counter' ) . '">';
 			foreach ( $this->units as $label => [ $url, $current ] ) {
 				printf( '<a class="button%s" href="%s"%s>%s</a>', $current ? ' button-primary' : '', esc_url( $url ), $current ? ' aria-current="page"' : '', esc_html( $label ) );
 			}
@@ -56,7 +57,7 @@ final class PeriodBar {
 				if ( $this->jump_off_when_current && $this->jump->from_param() === $this->period->from_param() && $this->jump->to_param() === $this->period->to_param() ) {
 					printf( '<span class="button disabled" aria-disabled="true">%s</span>', esc_html( $this->jump_label ) );
 				} else {
-					printf( '<a class="button" href="%s">%s</a>', esc_url( AdminPage::url( $args ) ), esc_html( $this->jump_label ) );
+					printf( '<a class="button" href="%s">%s</a>', esc_url( AdminPage::url( $args, $this->slug ) ), esc_html( $this->jump_label ) );
 				}
 			}
 		}
@@ -129,6 +130,6 @@ final class PeriodBar {
 		if ( $disabled ) {
 			return sprintf( '<span class="button disabled" aria-disabled="true" aria-label="%1$s" title="%1$s">%2$s</span>', esc_attr( $label ), esc_html( $arrow ) );
 		}
-		return sprintf( '<a class="button" href="%s" aria-label="%3$s" title="%3$s">%2$s</a>', esc_url( AdminPage::url( $this->base + ( $this->range_args )( $target ) ) ), esc_html( $arrow ), esc_attr( $label ) );
+		return sprintf( '<a class="button" href="%s" aria-label="%3$s" title="%3$s">%2$s</a>', esc_url( AdminPage::url( $this->base + ( $this->range_args )( $target ), $this->slug ) ), esc_html( $arrow ), esc_attr( $label ) );
 	}
 }
