@@ -192,7 +192,7 @@ final class ClickWriteTest extends WP_UnitTestCase {
 	}
 
 	public function test_url_is_stored_exactly_whatever_it_holds(): void {
-		$url = "https://other.com/a%20b/%E0%B8%81?q='x'&r=\"y\"&s=50%25&t=\\n:{hash}";
+		$url = "https://other.com/a%20b/%E0%B8%81/it's?q=%27x%27&r=%22y%22&s=50%25&t=\\n:{hash}";
 		$this->assertTrue( LVC\direct()->add_click( self::link( $url ) ) );
 		$this->assertTrue( LVC\direct()->add_click( self::link( $url ) ) );
 

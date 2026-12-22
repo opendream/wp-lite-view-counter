@@ -362,7 +362,7 @@ final class ClicksAdminTest extends WP_UnitTestCase {
 		$this->assertSame( 0, lvc_get_clicks( self::UPLOADS . 'missing.pdf' ) );
 
 		$wpdb->queries = array();
-		foreach ( array( '', 'not a url', '/relative/file.pdf', 'https://', "https://x.example/\xff", 'https://x.example/with space', 'https://x.example/' . str_repeat( 'a', 2100 ) ) as $bad ) {
+		foreach ( array( '', 'not a url', '/relative/file.pdf', 'https://', 'ftp://x.example/a', 'https://x.example/' . str_repeat( 'a', 2100 ) ) as $bad ) {
 			$this->assertSame( 0, lvc_get_clicks( $bad ), $bad );
 		}
 		$this->assertSame( array(), $wpdb->queries, 'an invalid URL runs no query' );
@@ -372,18 +372,30 @@ final class ClicksAdminTest extends WP_UnitTestCase {
 		$this->assertCount( 1, $wpdb->queries, 'a valid URL runs one query' );
 	}
 
-	public function test_lvc_get_clicks_uses_one_hash_when_both_normalisations_agree(): void {
+	/** B7: a URL names one target, so a link with a query does not add the clicks of the same link without it. */
+	public function test_B7_lvc_get_clicks_reads_the_one_target_the_url_names(): void {
 		global $wpdb;
-		$this->fixture();
+		$this->click( 'https://ext.com/p', ClickKind::Link, array( '2026-11-01' => 3 ) );
+		$this->click( 'https://ext.com/p?x=1', ClickKind::Link, array( '2026-11-01' => 5 ) );
 		if ( ! defined( 'SAVEQUERIES' ) ) {
 			define( 'SAVEQUERIES', true );
 		}
 		$wpdb->queries = array();
 
-		lvc_get_clicks( 'https://other.example/a/b' );
-		lvc_get_clicks( 'https://other.example/a/b?x=1' );
+		$this->assertSame( 5, lvc_get_clicks( 'https://ext.com/p?x=1' ) );
+		$this->assertSame( 3, lvc_get_clicks( 'https://ext.com/p' ) );
+		$this->assertSame( 3, lvc_get_clicks( 'https://EXT.com:443/p#top' ), 'in V42 form' );
+		$this->assertCount( 3, $wpdb->queries, 'one query per call' );
+		$this->assertMatchesRegularExpression( "/WHERE target = X'[0-9a-f]{32}'\$/", (string) $wpdb->queries[0][0], 'a primary-key read' );
+	}
 
-		$this->assertSame( 1, preg_match_all( "/X'[0-9a-f]{32}'/", (string) $wpdb->queries[0][0] ) );
-		$this->assertSame( 2, preg_match_all( "/X'[0-9a-f]{32}'/", (string) $wpdb->queries[1][0] ) );
+	public function test_lvc_get_clicks_reads_a_file_by_its_canonical_url(): void {
+		$this->click( self::UPLOADS . 'my%20file.pdf', ClickKind::File, array( '2026-11-01' => 4 ) );
+
+		foreach ( array( 'my%20file.pdf', 'my file.pdf', 'my%20file.pdf?ver=2', 'm%79%20file.pdf' ) as $name ) {
+			$this->assertSame( 4, lvc_get_clicks( self::UPLOADS . $name ), $name );
+		}
+		$this->assertSame( 4, lvc_get_clicks( 'https://example.org/wp-content/uploads/2026/12/my%20file.pdf' ), 'https maps to the base scheme' );
+		$this->assertSame( 0, lvc_get_clicks( 'http://example.org:8080/wp-content/uploads/2026/12/my%20file.pdf' ), 'another port is not the file' );
 	}
 }

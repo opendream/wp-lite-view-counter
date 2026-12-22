@@ -39,44 +39,6 @@ final class ClickTest extends WP_UnitTestCase {
 		return Target::parse( $href, $this->uploads(), $home, self::EXTENSIONS );
 	}
 
-	/** @dataProvider normalisation */
-	public function test_normalise( string $in, ClickKind $kind, ?string $want ): void {
-		$this->assertSame( $want, Target::normalise( $in, $kind ) );
-		if ( null !== $want ) {
-			$this->assertSame( $want, Target::normalise( $want, $kind ), 'idempotent' );
-		}
-	}
-
-	public static function normalisation(): array {
-		$long = 'https://example.com/' . str_repeat( 'a', 2048 - strlen( 'https://example.com/' ) );
-		return array(
-			'case scheme and host'    => array( 'HTTPS://Example.COM/Path/File.PDF', ClickKind::Link, 'https://example.com/Path/File.PDF' ),
-			'fragment dropped'        => array( 'https://example.com/a#section', ClickKind::Link, 'https://example.com/a' ),
-			'query kept for a link'   => array( 'https://example.com/a?b=1&c=2#x', ClickKind::Link, 'https://example.com/a?b=1&c=2' ),
-			'query dropped for file'  => array( 'https://example.com/a.pdf?b=1&c=2#x', ClickKind::File, 'https://example.com/a.pdf' ),
-			'port and userinfo'       => array( 'http://User:Pw@Example.com:8080/A', ClickKind::Link, 'http://User:Pw@example.com:8080/A' ),
-			'no path'                 => array( 'https://Example.com', ClickKind::Link, 'https://example.com' ),
-			'query without path'      => array( 'https://Example.com?a=B', ClickKind::Link, 'https://example.com?a=B' ),
-			'exactly 2048 bytes'      => array( $long, ClickKind::Link, $long ),
-			'2049 bytes'              => array( $long . 'a', ClickKind::Link, null ),
-			'long query on a file'    => array( 'https://example.com/a.pdf?' . str_repeat( 'q', 3000 ), ClickKind::File, 'https://example.com/a.pdf' ),
-			'relative'                => array( '/a.pdf', ClickKind::File, null ),
-			'protocol relative'       => array( '//example.com/a', ClickKind::Link, null ),
-			'no host'                 => array( 'https:///a', ClickKind::Link, null ),
-			'empty'                   => array( '', ClickKind::Link, null ),
-			'percent-encoded'         => array( 'https://Example.com/a%20b/%C3%A9?q=%E2%82%AC', ClickKind::Link, 'https://example.com/a%20b/%C3%A9?q=%E2%82%AC' ),
-			'space'                   => array( 'https://example.com/a b', ClickKind::Link, null ),
-			'raw non-ascii byte'      => array( "https://example.com/caf\xC3\xA9", ClickKind::Link, null ),
-			'invalid utf-8'           => array( "https://example.com/a\xFF", ClickKind::Link, null ),
-			'control byte'            => array( "https://example.com/a\x01b", ClickKind::Link, null ),
-			'newline'                 => array( "https://example.com/a\nb", ClickKind::Link, null ),
-			'del byte'                => array( "https://example.com/a\x7Fb", ClickKind::Link, null ),
-			'non-ascii in the query'  => array( "https://example.com/a?q=\xC3\xA9", ClickKind::Link, null ),
-			'non-ascii host'          => array( "https://caf\xC3\xA9.example/a", ClickKind::Link, null ),
-			'bad byte in a dropped query' => array( "https://example.com/a.pdf?q=\xFF", ClickKind::File, 'https://example.com/a.pdf' ),
-		);
-	}
-
 	public function test_hash_is_the_md5_of_the_normalised_url(): void {
 		$a = $this->parse( 'https://Other.com/x#frag' );
 		$b = $this->parse( 'https://other.com/x' );
@@ -91,6 +53,13 @@ final class ClickTest extends WP_UnitTestCase {
 
 		$this->assertSame( ClickKind::File, $t?->kind );
 		$this->assertSame( 'http://example.org/wp-content/uploads/12/a.pdf', $t->url, 'query and fragment dropped' );
+	}
+
+	public function test_browser_spellings_of_a_file_are_its_canonical_url(): void {
+		foreach ( array( '12/./a.pdf', '12\\a.pdf', '12/x/../a.pdf', '1%32/a.pdf' ) as $path ) {
+			$this->assertSame( 'http://example.org/wp-content/uploads/12/a.pdf', $this->parse( "http://example.org/wp-content/uploads/{$path}" )?->url, $path );
+		}
+		$this->assertSame( 'http://example.org/wp-content/uploads/12/sp%20ace.pdf', $this->parse( 'HTTPS://example.org/wp-content/uploads/12/sp ace.pdf' )?->url );
 	}
 
 	public function test_file_extension_is_case_insensitive_and_path_is_decoded(): void {
@@ -109,9 +78,7 @@ final class ClickTest extends WP_UnitTestCase {
 			'missing file'        => array( "{$base}/12/nope.pdf" ),
 			'dot dot'             => array( "{$base}/12/../../secret.pdf" ),
 			'encoded dot dot'     => array( "{$base}/12/%2e%2e/%2e%2e/secret.pdf" ),
-			'dot segment'         => array( "{$base}/12/./a.pdf" ),
 			'empty segment'       => array( "{$base}/12//a.pdf" ),
-			'backslash'           => array( "{$base}/12\\a.pdf" ),
 			'wrong extension'     => array( "{$base}/12/notes.exe" ),
 			'no extension'        => array( "{$base}/12/noext" ),
 			'a directory'         => array( "{$base}/12/dir.pdf" ),
