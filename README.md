@@ -254,7 +254,7 @@ A click is a click on the link in the browser. It is not a finished download. Cl
 
 **How it works**
 
-One small inline script in the footer listens for clicks, including middle clicks. It sends the link with `navigator.sendBeacon` (or `fetch` with `keepalive` when there is no beacon). The browser queues that request and follows the link at once, so the click is never delayed. No cookie is set. The same link clicked again in the same browser tab is not counted again. The server checks every request: a file must exist under the uploads folder, and a link must be in the content of the post it says it came from.
+One small inline script in the footer listens for clicks, including middle clicks. It sends the link with `navigator.sendBeacon` (or `fetch` with `keepalive` when there is no beacon). The browser queues that request and follows the link at once, so the click is never delayed. No cookie is set. The same link clicked again in the same browser tab is not counted again. The server checks every request: a file must exist under the uploads folder, and a link must be in the content of the post it says it came from. A download is credited to that post only when the post's content links the file; otherwise it counts under no post. The server reads each link the way the browser does, so `https://example.com` and `https://example.com/` are one link, and every spelling of one file (http or https, percent-encoding) is one file.
 
 Counts are buffered and written the same way as views (Redis batches, or `direct`).
 
@@ -302,9 +302,10 @@ Three tables are added: `{prefix}lite_view_counts_targets` (one row per file or 
 - **Clicks are not finished downloads.** The plugin counts the click on the link. It does not know whether the file arrived.
 - **Direct hits on a file URL are not counted.** A visit to a file URL from a search engine, an email or a shared link never runs the click script.
 - **Only links in the post's own content are counted.** Links from menus, widgets, shortcodes or filters are not, because the server checks the raw `post_content` of the post.
-- **Some content links are skipped, never miscounted.** The server must read the link the way the browser rewrites it. A link with an explicit default port such as `:443`, with `../` segments, or with a raw `"`, `<`, `>`, backtick, `{` or `}` in the URL is not counted.
 - **Links to non-ASCII (IDN) domains need PHP's `intl` extension.** Without it those links are not counted.
-- **Forged clicks can inflate counts**, like forged views. A forged request cannot create a new target unless it names a real file in uploads or a real link in published content.
+- **Links in a password-protected post are not counted.** Its content is not public, so the endpoint answers the same for every link it is sent. Downloads from such a post still count, under no post.
+- **A download is credited to a post only when that post's content links the file.** A download from a menu, a widget or a page whose content does not link the file counts under no post, so it is in the file's total but not on any post's History page.
+- **Forged clicks can inflate counts**, like forged views. A forged request cannot create a new target unless it names a real file in uploads or a real link in published content, and one file is always one target.
 - **Repeat views** of the same post in the same browser tab are not counted again. Views from logged-in users, previews and automated browsers (`navigator.webdriver`) are never counted.
 
 ## Rollout lessons
