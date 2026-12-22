@@ -360,7 +360,7 @@ final class AdminPage {
 		$history = new History( $this->db, $this->schema );
 		$visit   = HistoryRequest::parse( $_GET, $types, $today, static fn (): ?Day => $history->start() );
 		if ( null !== $visit ) {
-			( new HistoryPage( $visit, $history, $today ) )->render();
+			( new HistoryPage( $visit, $history, new ClickHistory( $this->db, $this->schema ), $today ) )->render();
 			return;
 		}
 
