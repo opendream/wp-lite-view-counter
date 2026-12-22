@@ -178,6 +178,29 @@ Adapters stay small and live in their own files. Two known cases:
 - Works behind full-page caches and CDNs; the beacon is the only thing that runs per view.
 - Configuration by constants (`LVC_BACKEND`, `LVC_ENDPOINT`, `LVC_REDIS_DB`, `LVC_FLUSH_INTERVAL`, `LVC_POST_TYPES`), so it needs no settings page in v1.
 
+## Link and download clicks (v1.2)
+
+Added 2026-12-22. Editors want to know how often uploaded files (reports, forms) are downloaded and which links in an article readers follow.
+
+What is counted:
+
+- Files: links into the uploads folder with a download extension (PDF, ZIP, office documents, and so on; the list is a filter), clicked on any front-end page.
+- Links: links to another site that are in a post's own content, clicked on that post. Links in menus, widgets or added by other plugins are not counted.
+
+How:
+
+- The browser reports the click, in the same way the view beacon reports a view: `sendBeacon`, no cookie, no nonce, so it works on pages served from a full-page cache. The click is never delayed.
+- The server accepts a file only when it exists in the uploads folder, checked on disk with no database query. It accepts a link only when the source post contains it. Without these checks, anyone could send made-up URLs and fill Redis and the tables without limit. That is worse than inflated counts, which v1 already accepts.
+- A click is one buffer write, like a view. Clicks share the Redis hash and the flush with views, and the flush writes both in one transaction.
+- Clicks are stored per target URL, source post and day, with a monthly rollup, as view history is, so the same period queries serve both.
+
+Rejected:
+
+- Counting a download as a view of its attachment post. Links have no post, finding the attachment from a URL scans postmeta, and attachments would leak into post listings.
+- Redirect URLs that count on the server and then send the file. They would also count direct hits, but they change every link, run PHP for every download, and stop the web server or CDN from serving the file directly.
+
+Known limits: the plugin counts clicks, not finished downloads. It does not count someone who opens a file from a search engine, an email or a shared link.
+
 ## Acceptance tests
 
 1. Fresh install with an existing PVC table: the table is created and seeded, the import skips non-counted types and missing posts, and a forced `CREATE` failure leaves the version unset.
