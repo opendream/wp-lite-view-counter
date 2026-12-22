@@ -5,24 +5,68 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** The Redis hash field of one view bucket: `<post_id>:<YYYYMMDD>` (I.redis), or legacy `<post_id>`. */
+/** A decoded view field: `post_id`, and the day unless it is a legacy v1 field. */
+final class ViewField {
+
+	public function __construct(
+		public readonly int $post_id,
+		public readonly ?Day $day
+	) {
+	}
+}
+
+/** A decoded click field. The URL is normalised (C27); its kind is not in the field (see `Target::from_stored`). */
+final class ClickField {
+
+	public function __construct(
+		public readonly int $post_id,
+		public readonly Day $day,
+		public readonly string $url
+	) {
+	}
+}
+
+/**
+ * The Redis hash field (I.redis): a view bucket `<post_id>:<YYYYMMDD>` (or legacy `<post_id>`), or a click
+ * `c:<post_id>:<YYYYMMDD>:<url>`, the URL last because it may hold colons.
+ */
 final class Field {
 
 	public static function encode( int $post_id, Day $day ): string {
 		return $post_id . ':' . $day->key();
 	}
 
-	/** @return array{int, ?Day}|null */
-	public static function decode( string $field ): ?array {
+	public static function encode_click( Click $click ): string {
+		return 'c:' . $click->post_id . ':' . $click->day->key() . ':' . $click->target->url;
+	}
+
+	public static function decode( string $field ): ViewField|ClickField|null {
+		if ( str_starts_with( $field, 'c:' ) ) {
+			return self::decode_click( substr( $field, 2 ) );
+		}
+
 		$parts = explode( ':', $field, 2 );
 		if ( ! ctype_digit( $parts[0] ) || (int) $parts[0] <= 0 ) {
 			return null;
 		}
 		if ( 1 === count( $parts ) ) {
-			return array( (int) $parts[0], null );
+			return new ViewField( (int) $parts[0], null );
 		}
 		$day = Day::from_key( $parts[1] );
-		return null === $day ? null : array( (int) $parts[0], $day );
+		return null === $day ? null : new ViewField( (int) $parts[0], $day );
+	}
+
+	private static function decode_click( string $rest ): ?ClickField {
+		$parts = explode( ':', $rest, 3 );
+		if ( 3 !== count( $parts ) || ! ctype_digit( $parts[0] ) ) {
+			return null;
+		}
+		$day = Day::from_key( $parts[1] );
+		$url = $parts[2];
+		if ( null === $day || Target::normalise( $url, ClickKind::Link ) !== $url ) {
+			return null;
+		}
+		return new ClickField( (int) $parts[0], $day, $url );
 	}
 }
 

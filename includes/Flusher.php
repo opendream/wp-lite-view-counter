@@ -112,8 +112,8 @@ final class Flusher {
 			$field   = (string) $field;
 			$count   = (string) $count;
 			$decoded = Field::decode( $field );
-			if ( null !== $decoded && ctype_digit( $count ) && (int) $count > 0 ) {
-				$valid[] = array( $field, $decoded[0], $decoded[1], (int) $count );
+			if ( $decoded instanceof ViewField && ctype_digit( $count ) && (int) $count > 0 ) {
+				$valid[] = array( $field, $decoded->post_id, $decoded->day, (int) $count );
 			} else {
 				$bad[] = $field;
 			}

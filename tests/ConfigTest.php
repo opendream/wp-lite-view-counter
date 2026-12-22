@@ -161,6 +161,21 @@ final class ConfigTest extends WP_UnitTestCase {
 		);
 	}
 
+	public function test_download_extensions_default_and_filter(): void {
+		$this->assertSame(
+			array( 'pdf', 'zip', 'rar', '7z', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'csv', 'epub', 'mp3', 'mp4' ),
+			$this->config()->download_extensions()
+		);
+
+		add_filter( 'lvc_download_extensions', static fn (): array => array( 'PDF', '.Zip', 'pdf', '', 7 ) );
+		$this->assertSame( array( 'pdf', 'zip' ), $this->config()->download_extensions(), 'cleaned: lower-case, no dot, unique' );
+		remove_all_filters( 'lvc_download_extensions' );
+
+		add_filter( 'lvc_download_extensions', static fn (): string => 'pdf' );
+		$this->assertSame( Config::DEFAULT_DOWNLOAD_EXTENSIONS, $this->config()->download_extensions(), 'non-array filter result ignored' );
+		remove_all_filters( 'lvc_download_extensions' );
+	}
+
 	public function test_shared_instance(): void {
 		$this->assertSame( LVC\config(), LVC\config() );
 		$this->assertSame( 'direct', LVC\config()->backend(), 'test env defines no Redis host constant' );

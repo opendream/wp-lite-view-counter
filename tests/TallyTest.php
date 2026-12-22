@@ -1,9 +1,14 @@
 <?php
 declare(strict_types=1);
 
+use LVC\Click;
+use LVC\ClickField;
 use LVC\Day;
 use LVC\Field;
 use LVC\Tally;
+use LVC\Target;
+use LVC\UploadsDir;
+use LVC\ViewField;
 
 final class TallyTest extends WP_UnitTestCase {
 
@@ -89,9 +94,66 @@ final class TallyTest extends WP_UnitTestCase {
 
 		$this->assertSame( '123:20261222', Field::encode( 123, $day ) );
 		$decoded = Field::decode( '123:20261222' );
-		$this->assertSame( 123, $decoded[0] );
-		$this->assertSame( '2026-12-22', $decoded[1]->sql() );
-		$this->assertSame( array( 123, null ), Field::decode( '123' ), 'legacy v1 field: counts only' );
+		$this->assertInstanceOf( ViewField::class, $decoded );
+		$this->assertSame( 123, $decoded->post_id );
+		$this->assertSame( '2026-12-22', $decoded->day->sql() );
+
+		$legacy = Field::decode( '123' );
+		$this->assertInstanceOf( ViewField::class, $legacy );
+		$this->assertSame( 123, $legacy->post_id );
+		$this->assertNull( $legacy->day, 'legacy v1 field: counts only' );
+	}
+
+	/** @dataProvider click_urls */
+	public function test_click_field_round_trip( string $url ): void {
+		$day    = Day::from_key( '20261222' );
+		$target = Target::from_stored( $url, new UploadsDir( 'http://example.org/wp-content/uploads', '/nonexistent' ), array( 'pdf' ) );
+		$this->assertNotNull( $target );
+
+		$field = Field::encode_click( new Click( $target, 45, $day ) );
+		$this->assertSame( 'c:45:20261222:' . $url, $field );
+
+		$decoded = Field::decode( $field );
+		$this->assertInstanceOf( ClickField::class, $decoded );
+		$this->assertSame( 45, $decoded->post_id );
+		$this->assertSame( '20261222', $decoded->day->key() );
+		$this->assertSame( $url, $decoded->url, 'colons in the URL survive' );
+
+		$zero = Field::decode( 'c:0:20261222:' . $url );
+		$this->assertInstanceOf( ClickField::class, $zero );
+		$this->assertSame( 0, $zero->post_id, 'source post 0 = not a counted single' );
+	}
+
+	public static function click_urls(): array {
+		return array(
+			'plain link'     => array( 'https://example.com/a' ),
+			'port and query' => array( 'https://example.com:8443/a?x=1:2&y=c:3' ),
+			'colon in path'  => array( 'https://example.com/a:b:c' ),
+			'percent'        => array( 'https://example.com/a%20b.html?q=%3A' ),
+			'file'           => array( 'http://example.org/wp-content/uploads/2026/12/a.pdf' ),
+		);
+	}
+
+	/** @dataProvider bad_click_fields */
+	public function test_click_field_malformed( string $field ): void {
+		$this->assertNull( Field::decode( $field ) );
+	}
+
+	public static function bad_click_fields(): array {
+		return array(
+			'no url'           => array( 'c:1:20261222' ),
+			'empty url'        => array( 'c:1:20261222:' ),
+			'bad post id'      => array( 'c:x:20261222:https://example.com/' ),
+			'negative post id' => array( 'c:-1:20261222:https://example.com/' ),
+			'no post id'       => array( 'c::20261222:https://example.com/' ),
+			'bad day'          => array( 'c:1:20261340:https://example.com/' ),
+			'dashed day'       => array( 'c:1:2026-12-22:https://example.com/' ),
+			'not absolute'     => array( 'c:1:20261222:/a.pdf' ),
+			'not normalised'   => array( 'c:1:20261222:HTTPS://Example.com/' ),
+			'has fragment'     => array( 'c:1:20261222:https://example.com/#x' ),
+			'too long'         => array( 'c:1:20261222:https://example.com/' . str_repeat( 'a', 2048 ) ),
+			'upper c'          => array( 'C:1:20261222:https://example.com/' ),
+		);
 	}
 
 	/** @dataProvider bad_fields */
