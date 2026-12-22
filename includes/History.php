@@ -78,7 +78,8 @@ final class HistoryRequest {
 		$back = $text( self::BACK_PARAM );
 		parse_str( null !== $back && strlen( $back ) <= self::MAX_BACK ? $back : '', $list );
 
-		return new self( $post, $view, $period, $capped, ViewsRequest::parse( $list, $counted_types, $today ) );
+		// parse_str() output is unslashed; ViewsRequest::parse() expects slashed request data.
+		return new self( $post, $view, $period, $capped, ViewsRequest::parse( wp_slash( $list ), $counted_types, $today ) );
 	}
 
 	public static function default_period( HistoryView $view, Day $today, \Closure $history_start ): Period {

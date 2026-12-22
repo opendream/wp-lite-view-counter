@@ -461,6 +461,15 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( array(), ViewsRequest::parse( array(), $types, self::today() )->back_args(), 'defaults add nothing' );
 	}
 
+	public function test_a_backslash_in_the_search_survives_the_round_trip(): void {
+		$types   = array( 'post' );
+		$list = ViewsRequest::parse( array( 's' => wp_slash( 'a\\b' ) ), $types, self::today() );
+		$this->assertSame( 'a\\b', $list->search );
+
+		$request = $this->request( array( 'lvc_back' => http_build_query( $list->back_args() ) ) );
+		$this->assertSame( 'a\\b', $request?->back->search );
+	}
+
 	public function test_garbage_lvc_back_gives_list_defaults_and_is_never_echoed(): void {
 		$garbage = array(
 			'lvc_period=zzz&orderby=evil_col&paged=-1&lvc_has=<script>alert(1)</script>',
