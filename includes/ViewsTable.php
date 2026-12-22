@@ -166,8 +166,7 @@ final class ViewsTable extends \WP_List_Table {
 		if ( null !== $this->history_start ) {
 			$first = min( $first, (int) substr( $this->history_start->sql(), 0, 4 ) );
 		}
-		$marks = array_fill( 0, count( $this->types ), '%s' );
-		$post  = $this->db->get_var( $this->db->prepare( "SELECT MIN(post_date) FROM {$this->db->posts} WHERE post_status = 'publish' AND post_type IN (" . implode( ',', $marks ) . ')', ...$this->types ) );
+		$post  = $this->db->get_var( $this->db->prepare( "SELECT MIN(post_date) FROM %i WHERE post_status = 'publish' AND post_type IN (" . implode( ',', array_fill( 0, count( $this->types ), '%s' ) ) . ')', $this->db->posts, ...$this->types ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
 		if ( is_string( $post ) && 1 === preg_match( '/^(\d{4})-/', $post, $m ) && (int) $m[1] > 0 ) {
 			$first = min( $first, (int) $m[1] );
 		}

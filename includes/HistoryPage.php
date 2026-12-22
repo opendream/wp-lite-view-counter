@@ -185,14 +185,14 @@ final class HistoryPage {
 			}
 			$count = $views[ $row['key'] ] ?? 0;
 			$sum  += $count;
-			$label = esc_html( $this->label( $row, $start ) );
+			$label_html = esc_html( $this->label( $row, $start ) );
 			$link  = $this->row_url( $row );
 			if ( null !== $link ) {
-				$label = sprintf( '<a href="%s" title="%s">%s</a>', esc_url( $link[0] ), esc_attr( $link[1] ), $label );
+				$label_html = sprintf( '<a href="%s" title="%s">%s</a>', esc_url( $link[0] ), esc_attr( $link[1] ), $label_html );
 			}
 			printf(
 				'<tr><th scope="row">%s</th><td><div class="lvc-bar"><span class="lvc-num">%s</span><span class="lvc-track" aria-hidden="true">%s</span></div></td></tr>',
-				$label,
+				$label_html,
 				esc_html( number_format_i18n( $count ) ),
 				$count > 0 && $max > 0 ? sprintf( '<span style="width:%s%%"></span>', esc_attr( number_format( $count / $max * 100, 1, '.', '' ) ) ) : ''
 			);

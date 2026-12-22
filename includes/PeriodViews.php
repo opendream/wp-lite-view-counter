@@ -23,23 +23,23 @@ final class PeriodViews {
 
 		$pieces = array();
 		if ( Unit::Day !== $period->unit ) {
-			$pieces[] = $this->months( $start->month_sql(), $end->month_sql() );
+			$pieces[] = $this->months( $start, $end );
 		} elseif ( $start->month_sql() === $end->month_sql() ) {
 			$pieces[] = $this->is_first( $start ) && $this->is_last( $end )
-				? $this->months( $start->month_sql(), $end->month_sql() )
-				: $this->days( $start->sql(), $end->sql() );
+				? $this->months( $start, $end )
+				: $this->days( $start, $end );
 		} else {
-			$whole_from = $start->month_sql();
-			$whole_to   = $end->month_sql();
+			$whole_from = $start->first_of_month();
+			$whole_to   = $end->first_of_month();
 			if ( ! $this->is_first( $start ) ) {
-				$pieces[]   = $this->days( $start->sql(), $this->month_end( $start ) );
-				$whole_from = $this->next_month( $start );
+				$pieces[]   = $this->days( $start, $start->last_of_month() );
+				$whole_from = $start->next_month();
 			}
 			if ( ! $this->is_last( $end ) ) {
-				$pieces[] = $this->days( $end->month_sql(), $end->sql() );
-				$whole_to = $this->previous_month( $end );
+				$pieces[] = $this->days( $end->first_of_month(), $end );
+				$whole_to = $end->previous_month();
 			}
-			if ( $whole_from <= $whole_to ) {
+			if ( $whole_from->sql() <= $whole_to->sql() ) {
 				$pieces[] = $this->months( $whole_from, $whole_to );
 			}
 		}
@@ -49,12 +49,12 @@ final class PeriodViews {
 			: 'SELECT post_id, SUM(v) AS v FROM (' . implode( ' UNION ALL ', $pieces ) . ') pieces GROUP BY post_id';
 	}
 
-	private function days( string $from, string $to ): string {
-		return "SELECT post_id, SUM(views) AS v FROM `{$this->schema->days_table()}` WHERE `day` BETWEEN '{$from}' AND '{$to}' GROUP BY post_id";
+	private function days( Day $from, Day $to ): string {
+		return "SELECT post_id, SUM(views) AS v FROM `{$this->schema->days_table()}` WHERE `day` BETWEEN '{$from->sql()}' AND '{$to->sql()}' GROUP BY post_id";
 	}
 
-	private function months( string $from, string $to ): string {
-		return "SELECT post_id, SUM(views) AS v FROM `{$this->schema->months_table()}` WHERE `month` BETWEEN '{$from}' AND '{$to}' GROUP BY post_id";
+	private function months( Day $from, Day $to ): string {
+		return "SELECT post_id, SUM(views) AS v FROM `{$this->schema->months_table()}` WHERE `month` BETWEEN '{$from->month_sql()}' AND '{$to->month_sql()}' GROUP BY post_id";
 	}
 
 	private function is_first( Day $day ): bool {
@@ -62,18 +62,6 @@ final class PeriodViews {
 	}
 
 	private function is_last( Day $day ): bool {
-		return $day->sql() === $this->month_end( $day );
-	}
-
-	private function month_end( Day $day ): string {
-		return gmdate( 'Y-m-t', (int) strtotime( $day->month_sql() . ' UTC' ) );
-	}
-
-	private function next_month( Day $day ): string {
-		return gmdate( 'Y-m-01', (int) strtotime( $day->month_sql() . ' UTC +1 month' ) );
-	}
-
-	private function previous_month( Day $day ): string {
-		return gmdate( 'Y-m-01', (int) strtotime( $day->month_sql() . ' UTC -1 month' ) );
+		return $day->sql() === $day->last_of_month()->sql();
 	}
 }
