@@ -141,6 +141,8 @@ test( 'History page: greyed pre-history rows, tabs, 366-day cap, Back restores t
 	const tag = randomBytes( 3 ).toString( 'hex' );
 	const title = `lvc history ${ tag }`;
 	wp( 'eval', `$id = wp_insert_post( array( 'post_title' => '${ title }', 'post_status' => 'publish' ) ); $tally = new LVC\\Tally(); foreach ( array( '2026-11-28' => 4, '2026-12-01' => 10, '2026-12-03' => 1 ) as $day => $views ) { $tally->add( $id, LVC\\Day::from_sql( $day ), $views ); } LVC\\counts_writer()->write( $tally ); global $wpdb; $wpdb->query( $wpdb->prepare( 'UPDATE ' . LVC\\schema()->table() . ' SET initial_value = %d WHERE post_id = %d', 120, $id ) );` );
+	// Clicks from this post: a file clicked 28 Nov (2) and 1 Dec (3), a link clicked 3 Dec (4).
+	wp( 'eval', `$id = get_posts( array( 'title' => '${ title }', 'post_type' => 'post', 'fields' => 'ids' ) )[0]; global $wpdb; $s = LVC\\schema(); foreach ( array( array( 'http://localhost:8089/wp-content/uploads/2026/12/lvc-${ tag }.pdf', 1, array( '2026-11-28' => 2, '2026-12-01' => 3 ) ), array( 'https://clicks.example/lvc-${ tag }/page?x=1', 2, array( '2026-12-03' => 4 ) ) ) as $row ) { $hash = md5( $row[0], true ); $wpdb->query( $wpdb->prepare( 'INSERT INTO ' . $s->targets_table() . ' (target, kind, url, clicks) VALUES (%s, %d, %s, %d)', $hash, $row[1], $row[0], array_sum( $row[2] ) ) ); foreach ( $row[2] as $day => $n ) { $wpdb->query( $wpdb->prepare( 'INSERT INTO ' . $s->click_days_table() . ' (target, post_id, day, clicks) VALUES (%s, %d, %s, %d)', $hash, $id, $day, $n ) ); $wpdb->query( $wpdb->prepare( 'INSERT INTO ' . $s->click_months_table() . ' (target, post_id, month, clicks) VALUES (%s, %d, %s, %d) ON DUPLICATE KEY UPDATE clicks = clicks + VALUES(clicks)', $hash, $id, substr( $day, 0, 7 ) . '-01', $n ) ); } }` );
 	wp( 'user', 'update', 'admin', `--user_pass=${ PASSWORD }` );
 
 	await page.setViewportSize( { width: 1280, height: 1000 } );
@@ -164,6 +166,17 @@ test( 'History page: greyed pre-history rows, tabs, 366-day cap, Back restores t
 	await expect( page.locator( 'a.nav-tab-active' ) ).toHaveText( 'Monthly' );
 	await expect( page.locator( 'table.lvc-history tbody tr' ) ).toHaveCount( 4 );
 	await expect( page.locator( '.lvc-hist-total' ) ).toContainText( '135 total views = 120 imported + 15 counted' );
+	const clicked = page.locator( 'table.lvc-clicks-history tbody tr' );
+	await expect( page.locator( 'h2.lvc-clicked' ) ).toHaveText( 'Links and downloads clicked from this post' );
+	await expect( page.locator( 'table.lvc-clicks-history thead th' ).nth( 2 ) ).toHaveText( 'Clicks in Sep–Dec 2026' );
+	await expect( clicked ).toHaveCount( 2 );
+	await expect( clicked.nth( 0 ) ).toContainText( `lvc-${ tag }.pdf` );
+	await expect( clicked.nth( 0 ).locator( 'td' ).nth( 1 ) ).toHaveText( 'File' );
+	await expect( clicked.nth( 0 ).locator( 'td' ).nth( 2 ) ).toHaveText( '5' );
+	await expect( clicked.nth( 1 ) ).toContainText( `clicks.example/lvc-${ tag }/page` );
+	await expect( clicked.nth( 1 ).locator( 'td' ).nth( 1 ) ).toHaveText( 'Link' );
+	await expect( clicked.nth( 1 ).locator( 'td' ).nth( 2 ) ).toHaveText( '4' );
+	await expect( clicked.nth( 1 ).locator( 'a' ) ).toHaveAttribute( 'rel', 'noopener noreferrer' );
 	await shot( 'history-monthly.png' );
 
 	await page.locator( 'a.nav-tab', { hasText: 'Daily' } ).click();
@@ -176,7 +189,14 @@ test( 'History page: greyed pre-history rows, tabs, 366-day cap, Back restores t
 	expect( await grey.count() ).toBeGreaterThan( 0 );
 	await expect( grey.first().locator( 'td' ) ).toHaveText( 'no history' );
 	await expect( page.locator( 'table.lvc-history tbody tr', { hasText: 'Tue 1 Dec 2026' } ) ).toContainText( '10' );
+	await expect( clicked ).toHaveCount( 2 );
+	await expect( clicked.nth( 0 ).locator( 'td' ).nth( 2 ) ).toHaveText( '5' );
 	await shot( 'history-daily.png' );
+
+	await page.goto( page.url().replace( /lvc_from=[^&]*&lvc_to=[^&]*/, 'lvc_from=2026-12-02&lvc_to=2026-12-05' ) );
+	await expect( clicked ).toHaveCount( 1 );
+	await expect( clicked.first() ).toContainText( `clicks.example/lvc-${ tag }/page` );
+	await expect( clicked.first().locator( 'td' ).nth( 2 ) ).toHaveText( '4' );
 
 	await page.goto( page.url().replace( /lvc_from=[^&]*&lvc_to=[^&]*/, 'lvc_from=2025-01-01&lvc_to=2026-12-05' ) );
 	await expect( page.locator( '.lvc-cap' ) ).toContainText( '366 days' );
