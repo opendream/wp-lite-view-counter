@@ -6,14 +6,15 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Creates the counts table (C7) and records the install marker (I.schema, V15).
+ * Creates the counts table and the two history tables `_days` and `_months` (C7), and records
+ * the install marker (I.schema, V15).
  *
  * `total` is a stored generated column where the server supports it; otherwise a
  * plain indexed column that every writer must keep equal to `initial_value + views` (V5).
  */
 final class Schema {
 
-	public const VERSION = '1';
+	public const VERSION = '2';
 	public const OPTION  = 'lvc_schema_version';
 
 	private \wpdb $db;
@@ -35,6 +36,14 @@ final class Schema {
 		return $this->table;
 	}
 
+	public function days_table(): string {
+		return $this->table . '_days';
+	}
+
+	public function months_table(): string {
+		return $this->table . '_months';
+	}
+
 	/** Installs unless the saved marker already matches. Hooked on `plugins_loaded`. */
 	public function ensure(): bool {
 		if ( self::VERSION === get_option( self::OPTION ) ) {
@@ -51,21 +60,32 @@ final class Schema {
 	 */
 	public function install( ?bool $generated = null ): bool {
 		$generated ??= self::supports_generated_columns( (string) $this->db->db_server_info() );
+		// An upgrade (marker from an older version) must not seed again over `initial_value` (V22, V28).
+		$first_install = false === get_option( self::OPTION );
 
 		$suppressed = $this->db->suppress_errors( true );
-		$created    = $this->db->query( $this->create_sql( $generated ) );
-		$error      = $this->db->last_error;
-		$exists     = false !== $created && $this->table_exists();
+		$failed     = null;
+		foreach ( array(
+			$this->table          => $this->create_sql( $generated ),
+			$this->days_table()   => $this->create_days_sql(),
+			$this->months_table() => $this->create_months_sql(),
+		) as $name => $sql ) {
+			$created = $this->db->query( $sql );
+			if ( false === $created || ! $this->table_exists( $name ) ) {
+				$failed = array( $name, $this->db->last_error );
+				break;
+			}
+		}
 		$this->db->suppress_errors( $suppressed );
 
-		if ( ! $exists ) {
-			error_log( sprintf( '[lvc] schema install failed for %s: %s', $this->table, '' !== $error ? $error : 'table missing after CREATE' ) );
+		if ( null !== $failed ) {
+			error_log( sprintf( '[lvc] schema install failed for %s: %s', $failed[0], '' !== $failed[1] ? $failed[1] : 'table missing after CREATE' ) );
 			return false;
 		}
 
 		$this->generated = null;
 
-		if ( null !== $this->seed && true !== ( $this->seed )() ) {
+		if ( $first_install && null !== $this->seed && true !== ( $this->seed )() ) {
 			return false;
 		}
 
@@ -107,9 +127,29 @@ final class Schema {
 		) {$this->db->get_charset_collate()}";
 	}
 
+	private function create_days_sql(): string {
+		return "CREATE TABLE IF NOT EXISTS `{$this->days_table()}` (
+			`day` DATE NOT NULL,
+			post_id BIGINT UNSIGNED NOT NULL,
+			views INT UNSIGNED NOT NULL DEFAULT 0,
+			PRIMARY KEY  (post_id, `day`),
+			KEY day_post (`day`, post_id, views)
+		) {$this->db->get_charset_collate()}";
+	}
+
+	private function create_months_sql(): string {
+		return "CREATE TABLE IF NOT EXISTS `{$this->months_table()}` (
+			`month` DATE NOT NULL,
+			post_id BIGINT UNSIGNED NOT NULL,
+			views BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			PRIMARY KEY  (post_id, `month`),
+			KEY month_post (`month`, post_id, views)
+		) {$this->db->get_charset_collate()}";
+	}
+
 	/** Works for temporary tables too, which `SHOW TABLES` does not list. */
-	private function table_exists(): bool {
-		return null !== $this->db->get_row( "SHOW COLUMNS FROM `{$this->table}` LIKE 'post_id'" );
+	private function table_exists( string $table ): bool {
+		return null !== $this->db->get_row( "SHOW COLUMNS FROM `{$table}` LIKE 'post_id'" );
 	}
 }
 

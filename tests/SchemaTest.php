@@ -33,7 +33,7 @@ final class SchemaTest extends WP_UnitTestCase {
 
 	private function drop_probe(): void {
 		global $wpdb;
-		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::TABLE . '`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::TABLE . '`, `' . self::TABLE . '_days`, `' . self::TABLE . '_months`' );
 	}
 
 	private function schema(): Schema {
@@ -67,6 +67,116 @@ final class SchemaTest extends WP_UnitTestCase {
 		$this->assertContains( LVC\schema()->table(), $wpdb->get_col( 'SHOW TABLES' ), 'bootstrap created the real table' );
 		$this->assertTrue( LVC\schema()->total_is_generated(), 'MySQL 8 harness uses the generated column' );
 		$this->assertTrue( LVC\schema()->ensure() );
+		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
+	}
+
+	/** @return array<string, array<string, string>> */
+	private function columns_of( string $table ): array {
+		global $wpdb;
+		$out = array();
+		foreach ( (array) $wpdb->get_results( "SHOW COLUMNS FROM `{$table}`", ARRAY_A ) as $col ) {
+			$out[ $col['Field'] ] = $col;
+		}
+		return $out;
+	}
+
+	/** @return array<string, string[]> index name → columns in order */
+	private function indexes_of( string $table ): array {
+		global $wpdb;
+		$out = array();
+		foreach ( (array) $wpdb->get_results( "SHOW INDEX FROM `{$table}`", ARRAY_A ) as $i ) {
+			$out[ $i['Key_name'] ][ (int) $i['Seq_in_index'] ] = $i['Column_name'];
+		}
+		return array_map( static function ( array $cols ): array {
+			ksort( $cols );
+			return array_values( $cols );
+		}, $out );
+	}
+
+	/** C7, V15: install creates the counts table and both history tables, named after the counts table. */
+	public function test_install_creates_history_tables(): void {
+		$schema = $this->schema();
+
+		$this->assertSame( self::TABLE . '_days', $schema->days_table() );
+		$this->assertSame( self::TABLE . '_months', $schema->months_table() );
+		$this->assertTrue( $schema->install() );
+		$this->assertSame( '2', Schema::VERSION );
+
+		$days = $this->columns_of( $schema->days_table() );
+		$this->assertSame( array( 'day', 'post_id', 'views' ), array_keys( $days ) );
+		$this->assertSame( 'date', $days['day']['Type'] );
+		$this->assertSame( 'bigint unsigned', $days['post_id']['Type'] );
+		$this->assertSame( 'int unsigned', $days['views']['Type'] );
+		$this->assertSame(
+			array( 'PRIMARY' => array( 'post_id', 'day' ), 'day_post' => array( 'day', 'post_id', 'views' ) ),
+			$this->indexes_of( $schema->days_table() )
+		);
+
+		$months = $this->columns_of( $schema->months_table() );
+		$this->assertSame( array( 'month', 'post_id', 'views' ), array_keys( $months ) );
+		$this->assertSame( 'date', $months['month']['Type'] );
+		$this->assertSame( 'bigint unsigned', $months['post_id']['Type'] );
+		$this->assertSame( 'bigint unsigned', $months['views']['Type'] );
+		$this->assertSame(
+			array( 'PRIMARY' => array( 'post_id', 'month' ), 'month_post' => array( 'month', 'post_id', 'views' ) ),
+			$this->indexes_of( $schema->months_table() )
+		);
+	}
+
+	public function test_real_schema_has_history_tables(): void {
+		global $wpdb;
+		$tables = $wpdb->get_col( 'SHOW TABLES' );
+
+		$this->assertContains( LVC\schema()->days_table(), $tables );
+		$this->assertContains( LVC\schema()->months_table(), $tables );
+		$this->assertSame( $wpdb->prefix . 'lite_view_counts_days', LVC\schema()->days_table() );
+	}
+
+	/** V28: marker `1` (v1 install) → upgrade creates the history tables, keeps rows, and never runs the seed. */
+	public function test_upgrade_from_marker_1_creates_tables_without_seeding(): void {
+		global $wpdb;
+		$seeded = 0;
+		$schema = new Schema(
+			$wpdb,
+			self::TABLE,
+			static function () use ( &$seeded ): bool {
+				++$seeded;
+				return true;
+			}
+		);
+		$this->assertTrue( $schema->install() );
+		$this->assertSame( 1, $seeded, 'fresh install (marker unset) seeds' );
+
+		// Back to a v1 site: no history tables, marker 1, counted rows present.
+		$wpdb->query( 'DROP TABLE `' . $schema->days_table() . '`, `' . $schema->months_table() . '`' );
+		$wpdb->query( 'INSERT INTO `' . self::TABLE . '` (post_id, initial_value, views) VALUES (9, 40, 2)' );
+		update_option( Schema::OPTION, '1' );
+
+		$this->assertTrue( $schema->ensure() );
+
+		$this->assertSame( 1, $seeded, 'upgrade never seeds' );
+		$this->assertSame( '2', get_option( Schema::OPTION ) );
+		$this->assertSame( '42', $wpdb->get_var( 'SELECT total FROM `' . self::TABLE . '` WHERE post_id = 9' ) );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->days_table() . '`' ) );
+		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->months_table() . '`' ) );
+		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
+	}
+
+	/** V15: the marker waits for every table; a failing history table is retried next request. */
+	public function test_history_table_failure_leaves_marker_unset_then_retries(): void {
+		$break = static fn ( string $q ): string => str_contains( $q, self::TABLE . '_months' ) && str_starts_with( ltrim( $q ), 'CREATE' )
+			? 'CREATE TABLE `' . self::TABLE . '_months` (broken'
+			: $q;
+		add_filter( 'query', $break );
+
+		ob_start();
+		$this->assertFalse( $this->schema()->ensure() );
+		$this->assertSame( '', ob_get_clean(), 'no wpdb error HTML printed' );
+		$this->assertFalse( get_option( Schema::OPTION ) );
+		$this->assertStringContainsString( '[lvc] schema install failed for ' . self::TABLE . '_months', (string) file_get_contents( $this->log_file ) );
+
+		remove_filter( 'query', $break );
+		$this->assertTrue( $this->schema()->ensure() );
 		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
 	}
 
