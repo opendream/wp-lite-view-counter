@@ -70,7 +70,7 @@ final class Field {
 	}
 }
 
-/** View counts for one write: per post, per day and per month (V25, V26). */
+/** Counts for one write: views per post, per day and per month (V25, V26); clicks per target, per day and per month (V32, V36). */
 final class Tally {
 
 	/** @var array<int, int> */
@@ -82,6 +82,15 @@ final class Tally {
 	/** @var array<string, array<int, int>> */
 	private array $months = array();
 
+	/** @var array<string, array{kind: int, url: string, clicks: int}> keyed by the hex of the target hash */
+	private array $targets = array();
+
+	/** @var array<string, array<string, array<int, int>>> day → target hex → source post → clicks */
+	private array $click_days = array();
+
+	/** @var array<string, array<string, array<int, int>>> first day of month → target hex → source post → clicks */
+	private array $click_months = array();
+
 	public function add( int $post_id, ?Day $day, int $views ): void {
 		$this->posts[ $post_id ] = ( $this->posts[ $post_id ] ?? 0 ) + $views;
 		if ( null !== $day ) {
@@ -90,7 +99,20 @@ final class Tally {
 		}
 	}
 
-	/** @return array<int, int> */
+	public function add_click( Click $click, int $n ): void {
+		$hex = bin2hex( $click->target->hash() );
+		$day = $click->day;
+		$this->targets[ $hex ]                                                 ??= array(
+			'kind'   => $click->target->kind->value,
+			'url'    => $click->target->url,
+			'clicks' => 0,
+		);
+		$this->targets[ $hex ]['clicks']                                       += $n;
+		$this->click_days[ $day->sql() ][ $hex ][ $click->post_id ]             = ( $this->click_days[ $day->sql() ][ $hex ][ $click->post_id ] ?? 0 ) + $n;
+		$this->click_months[ $day->month_sql() ][ $hex ][ $click->post_id ]     = ( $this->click_months[ $day->month_sql() ][ $hex ][ $click->post_id ] ?? 0 ) + $n;
+	}
+
+	/** Views only, so `lvc_flushed` keeps meaning views (V37). @return array<int, int> */
 	public function per_post(): array {
 		return $this->posts;
 	}
@@ -105,7 +127,22 @@ final class Tally {
 		return $this->months;
 	}
 
+	/** @return array<string, array{kind: int, url: string, clicks: int}> */
+	public function per_target(): array {
+		return $this->targets;
+	}
+
+	/** @return array<string, array<string, array<int, int>>> */
+	public function click_days(): array {
+		return $this->click_days;
+	}
+
+	/** @return array<string, array<string, array<int, int>>> */
+	public function click_months(): array {
+		return $this->click_months;
+	}
+
 	public function is_empty(): bool {
-		return array() === $this->posts;
+		return array() === $this->posts && array() === $this->targets;
 	}
 }
