@@ -174,12 +174,11 @@ final class ViewsTable extends \WP_List_Table {
 
 	public function period_footer(): void {
 		$period = $this->request->period;
-		if ( ! $this->in_period() || null === $period->start || null === $period->end ) {
+		if ( ! $this->in_period() ) {
 			return;
 		}
-		$partial = $period->end->after( $this->today );
-		$last    = $partial ? $this->today : $period->end;
-		$first   = $period->start->after( $last ) ? $last : $period->start;
+		$range = $period->counted_range( null, $this->today );
+		$first = $range->is_empty() ? $range->last : $range->first;
 		$zone    = wp_timezone_string();
 		if ( str_contains( $zone, '/' ) ) {
 			$name = str_replace( '_', ' ', (string) substr( (string) strrchr( $zone, '/' ), 1 ) );
@@ -195,8 +194,8 @@ final class ViewsTable extends \WP_List_Table {
 				__( 'Views · %1$s = views counted %2$s – %3$s%4$s, %5$s time.', 'wp-lite-view-counter' ),
 				$period->label(),
 				$first->format(),
-				$last->format(),
-				$partial ? __( ' (so far)', 'wp-lite-view-counter' ) : '',
+				$range->last->format(),
+				$range->so_far ? __( ' (so far)', 'wp-lite-view-counter' ) : '',
 				$name
 			)
 		) . '</p>';

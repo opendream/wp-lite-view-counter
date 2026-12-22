@@ -127,7 +127,7 @@ final class HistoryPage {
 			return array();
 		}
 		$out   = array();
-		$until = $period->end->after( $this->today ) ? $this->today : $period->end;
+		$until = $period->counted_range( null, $this->today )->last;
 		$step  = match ( $period->unit ) {
 			Unit::Day   => '+1 day',
 			Unit::Month => '+1 month',
@@ -245,15 +245,13 @@ final class HistoryPage {
 	/** @param array{initial_value: int, views: int, total: int} $counts */
 	private function summary( int $sum, ?Day $start, array $counts ): void {
 		$period = $this->request->period;
-		$end    = $period->end;
 		$note   = '';
-		if ( null !== $start && null !== $period->start && null !== $end ) {
-			$first = $period->start->before( $start ) ? $start : $period->start;
-			$last  = $end->after( $this->today ) ? $this->today : $end;
-			if ( ! $first->after( $last ) && ( $first !== $period->start || $last !== $end ) ) {
-				$same = $first->year() === $last->year();
+		if ( null !== $start ) {
+			$range = $period->counted_range( $start, $this->today );
+			if ( ! $range->is_empty() && ( $range->before_history || $range->so_far ) ) {
+				$same = $range->first->year() === $range->last->year();
 				$fmt  = static fn ( Day $d ): string => $d->format( $same ? 'j M' : 'j M Y' );
-				$note = ' (' . $fmt( $first ) . ' – ' . $fmt( $last ) . ( $last !== $end ? ' ' . __( 'so far', 'wp-lite-view-counter' ) : '' ) . ')';
+				$note = ' (' . $fmt( $range->first ) . ' – ' . $fmt( $range->last ) . ( $range->so_far ? ' ' . __( 'so far', 'wp-lite-view-counter' ) : '' ) . ')';
 			}
 		}
 		echo '<p class="lvc-sum"><strong>' . esc_html(

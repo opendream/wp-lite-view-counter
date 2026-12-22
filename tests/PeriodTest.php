@@ -137,4 +137,27 @@ final class PeriodTest extends WP_UnitTestCase {
 		$this->assertEquals( $first, $first->shift( -1 ) );
 		$this->assertEquals( $last, $last->shift( 1 ) );
 	}
+
+	public function test_counted_range_clamps_to_the_history_start_and_today(): void {
+		$today = self::day( '2026-12-21' );
+		$start = self::day( '2026-03-14' );
+		$year  = self::parse( Unit::Year, '2026', '2026' );
+
+		$range = $year->counted_range( $start, $today );
+		$this->assertSame( array( '2026-03-14', '2026-12-21', true, true, false ), array( $range->first->sql(), $range->last->sql(), $range->before_history, $range->so_far, $range->is_empty() ) );
+
+		$range = $year->counted_range( null, $today );
+		$this->assertSame( array( '2026-01-01', '2026-12-21', false, true ), array( $range->first->sql(), $range->last->sql(), $range->before_history, $range->so_far ), 'no history start: no lower clamp' );
+
+		$past = self::parse( Unit::Month, '2026-04', '2026-05' )->counted_range( $start, $today );
+		$this->assertSame( array( '2026-04-01', '2026-05-31', false, false ), array( $past->first->sql(), $past->last->sql(), $past->before_history, $past->so_far ) );
+
+		$this->assertTrue( self::parse( Unit::Month, '2026-01', '2026-02' )->counted_range( $start, $today )->is_empty(), 'ends before history began' );
+		$this->assertTrue( self::parse( Unit::Month, '2027-01', '2027-01' )->counted_range( $start, $today )->is_empty(), 'starts after today' );
+	}
+
+	public function test_all_time_has_no_counted_range(): void {
+		$this->expectException( LogicException::class );
+		Period::all()->counted_range( null, self::day( '2026-12-21' ) );
+	}
 }
