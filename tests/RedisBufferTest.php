@@ -17,7 +17,6 @@ final class RedisBufferTest extends WP_UnitTestCase {
 
 	use IsolatesPluginTables;
 
-	/** The pinned day of every recorded view (C21). */
 	private const DAY = '20261222';
 
 	private const BROWSER = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -134,7 +133,6 @@ final class RedisBufferTest extends WP_UnitTestCase {
 		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
 	}
 
-	/** C21: with no pinned clock the day is today in the site timezone, taken when the view is recorded. */
 	public function test_recorder_defaults_to_the_site_timezone_day(): void {
 		$config   = self::config();
 		$recorder = new Recorder( $config, new RedisBuffer( $config ), LVC\direct() );

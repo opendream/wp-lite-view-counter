@@ -6,9 +6,6 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Creates the counts table and the two history tables `_days` and `_months` (C7), and records
- * the install marker (I.schema, V15).
- *
  * `total` is a stored generated column where the server supports it; otherwise a
  * plain indexed column that every writer must keep equal to `initial_value + views` (V5).
  */
@@ -60,7 +57,6 @@ final class Schema {
 	 */
 	public function install( ?bool $generated = null ): bool {
 		$generated ??= self::supports_generated_columns( (string) $this->db->db_server_info() );
-		// An upgrade (marker from an older version) must not seed again over `initial_value` (V22, V28).
 		$first_install = false === get_option( self::OPTION );
 
 		$suppressed = $this->db->suppress_errors( true );

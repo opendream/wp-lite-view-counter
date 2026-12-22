@@ -8,14 +8,13 @@ use LVC\Sort;
 use LVC\Unit;
 use LVC\ViewsRequest;
 
-/** T21: the View counts list in period mode (I.admin, V24, V29, C23). */
 final class PeriodViewsTest extends WP_UnitTestCase {
 
 	private static function today(): Day {
 		return Day::from_sql( '2026-12-21' ) ?? throw new LogicException( 'bad day' );
 	}
 
-	/** Rows for `_days` and the matching `_months`, as the writer would leave them. @param array<string, int> $days */
+	/** @param array<string, int> $days */
 	private function history( int $post_id, array $days ): void {
 		global $wpdb;
 		$schema = LVC\schema();
@@ -31,7 +30,7 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		return ViewsRequest::parse( $get, array( 'post' ), self::today() );
 	}
 
-	/** @return array<string, string> title → period views as the list shows them */
+	/** @return array<string, string> */
 	private function list_views( array $get ): array {
 		$query = LVC\admin()->list_query( $this->request( $get ), array( 'post' ) );
 		$out   = array();
@@ -50,7 +49,7 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		return self::factory()->post->create( array( 'post_title' => $title, 'post_date' => $date ) );
 	}
 
-	/** Views of one post by the period query, and by summing the day rows. @return array{string, string} */
+	/** @return array{string, string} */
 	private function both_ways( int $post_id, Period $period ): array {
 		global $wpdb;
 		$sql   = ( new LVC\PeriodViews( LVC\schema() ) )->sql( $period );
@@ -162,7 +161,6 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'Cedar', 'Bravo', 'Alpha', 'Echo', 'Delta' ), $this->titles( self::DEC + array( 'orderby' => 'period', 'order' => 'desc' ) ) );
 		$this->assertSame( array( 'Echo', 'Delta', 'Alpha', 'Cedar', 'Bravo' ), $this->titles( self::DEC + array( 'orderby' => 'period', 'order' => 'asc' ) ), 'ties keep post_date DESC; zero views sort as 0' );
 
-		// Same date: the larger ID first.
 		$twin_a = $this->post( 'TwinA', '2026-06-01 00:00:00' );
 		$twin_b = $this->post( 'TwinB', '2026-06-01 00:00:00' );
 		$this->history( $twin_a, array( '2026-12-05' => 1 ) );
@@ -367,7 +365,7 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		$this->assertDoesNotMatchRegularExpression( '#<th[^>]*column-period#', $this->render( array( 'lvc_period' => array( 'day' ) ) ), 'an array param is All time' );
 	}
 
-	/** @return array<string, string> option value => selected? '1' : '' for the select with this id */
+	/** @return array<string, string> */
 	private function options( string $html, string $id ): array {
 		$this->assertSame( 1, preg_match( '#<select id="' . $id . '" name="[^"]+">(.*?)</select>#s', $html, $m ), $id );
 		preg_match_all( '#<option value="([^"]+)"( selected=.selected.)?>([^<]+)</option>#', $m[1], $o, PREG_SET_ORDER );

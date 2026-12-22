@@ -27,8 +27,7 @@ final class ViewsTable extends \WP_List_Table {
 	private ?Day $history_start;
 
 	/**
-	 * @param string[] $types         Counted post types.
-	 * @param Day|null $history_start First day with a per-day count (`MIN(day)`), null when there is none yet.
+	 * @param string[] $types
 	 */
 	public function __construct( ViewsRequest $request, array $types, AdminPage $page, \wpdb $db, Day $today, ?Day $history_start ) {
 		parent::__construct( array( 'singular' => 'lvc-post', 'plural' => 'lvc-posts', 'ajax' => false ) );
@@ -117,7 +116,7 @@ final class ViewsTable extends \WP_List_Table {
 		return $views;
 	}
 
-	/** URL arguments that keep the filters and a Title or Date sort while the period changes; Total and Period sorts follow the unit's default. @return array<string, string> */
+	/** @return array<string, string> */
 	private function bar_args(): array {
 		$args = array( 'page' => AdminPage::SLUG );
 		if ( in_array( $this->request->sort, array( Sort::Title, Sort::Date ), true ) ) {
@@ -127,7 +126,6 @@ final class ViewsTable extends \WP_List_Table {
 		return $args + $this->request->filter_args();
 	}
 
-	/** The period choice and its notes (I.admin, Period v1.1): unit, range, previous, next, jump. */
 	public function period_bar(): void {
 		$period = $this->request->period;
 		$base   = $this->bar_args();
@@ -163,14 +161,13 @@ final class ViewsTable extends \WP_List_Table {
 		echo '</div>';
 	}
 
-	/** The earlier of the history start, the first published counted post and this year (Month and Year menus). */
 	private function first_year(): int {
 		$first = (int) substr( $this->today->sql(), 0, 4 );
 		if ( null !== $this->history_start ) {
 			$first = min( $first, (int) substr( $this->history_start->sql(), 0, 4 ) );
 		}
 		$marks = array_fill( 0, count( $this->types ), '%s' );
-		$post  = $this->db->get_var( $this->db->prepare( "SELECT MIN(post_date) FROM {$this->db->posts} WHERE post_status = 'publish' AND post_type IN (" . implode( ',', $marks ) . ')', ...$this->types ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$post  = $this->db->get_var( $this->db->prepare( "SELECT MIN(post_date) FROM {$this->db->posts} WHERE post_status = 'publish' AND post_type IN (" . implode( ',', $marks ) . ')', ...$this->types ) );
 		if ( is_string( $post ) && 1 === preg_match( '/^(\d{4})-/', $post, $m ) && (int) $m[1] > 0 ) {
 			$first = min( $first, (int) $m[1] );
 		}
@@ -178,7 +175,6 @@ final class ViewsTable extends \WP_List_Table {
 		return $first;
 	}
 
-	/** Names the range and the site timezone; only with a period (I.admin). */
 	public function period_footer(): void {
 		$period = $this->request->period;
 		if ( ! $this->in_period() || null === $period->start || null === $period->end ) {

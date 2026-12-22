@@ -5,23 +5,18 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/**
- * The range bar both admin pages use (I.admin Period, I.history): optional unit links, From/To
- * (date inputs for Day, select menus for Month and Year), previous, next and a jump button.
- * The caller says which request params every link and the form keep, and how a range becomes params.
- */
 final class PeriodBar {
 
 	public const CSS = '.lvc-period{margin:1em 0}.lvc-period-bar,.lvc-units,.lvc-range,.lvc-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.lvc-period-bar{gap:8px}.lvc-units{gap:0}.lvc-units .button{border-radius:0;margin-left:-1px}.lvc-units .button:first-child{border-radius:3px 0 0 3px;margin-left:0}.lvc-units .button:last-child{border-radius:0 3px 3px 0}.lvc-steps{gap:4px}.lvc-note{color:#50575e;margin:6px 0}.lvc-period .disabled{pointer-events:none;color:#a7aaad;border-color:#dcdcde}';
 
-	/** @var array<string, string>|null `YYYY-MM` | `YYYY` => label, built on first use */
+	/** @var array<string, string>|null */
 	private ?array $options = null;
 
 	/**
-	 * @param array<string, string>                    $base          Params every link and the form keep.
-	 * @param \Closure(Period): array<string, string>  $range_args    A range as request params; its `lvc_from` and `lvc_to` are the range.
-	 * @param array<string, array{string, bool}>       $units         Label => [URL, current]; empty = no unit links.
-	 * @param \Closure():int                           $first_year    Earliest year the Month and Year menus offer; called at most once.
+	 * @param array<string, string>                    $base
+	 * @param \Closure(Period): array<string, string>  $range_args
+	 * @param array<string, array{string, bool}>       $units
+	 * @param \Closure():int                           $first_year
 	 */
 	public function __construct(
 		private Period $period,
@@ -36,7 +31,7 @@ final class PeriodBar {
 		private bool $jump_off_when_current = false
 	) {}
 
-	/** A link to the page with these params. add_query_arg() does not encode values, so each is encoded here. @param array<string, string> $args */
+	/** add_query_arg() does not encode values, so each is encoded here. @param array<string, string> $args */
 	public static function url( array $args ): string {
 		return add_query_arg( array_map( 'rawurlencode', $args ), admin_url( 'index.php' ) );
 	}
@@ -102,9 +97,6 @@ final class PeriodBar {
 	}
 
 	/**
-	 * Month and Year choices, oldest first, as `YYYY-MM` / `YYYY` => label: from the first year through
-	 * this year (months: through this month). The chosen bounds are always included, even outside that.
-	 *
 	 * @return array<string, string>
 	 */
 	private function bound_options( Unit $unit ): array {

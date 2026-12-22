@@ -20,7 +20,7 @@ final class Recorder {
 	/** @var \Closure(): Day */
 	private \Closure $today;
 
-	/** @param (\Closure(): Day)|null $today The view's day (C21); default today in the site timezone. Tests pin it. */
+	/** @param (\Closure(): Day)|null $today */
 	public function __construct( Config $config, RedisBuffer $redis, Direct $direct, ?\Closure $today = null ) {
 		$this->config = $config;
 		$this->redis  = $redis;
@@ -28,7 +28,6 @@ final class Recorder {
 		$this->today  = $today ?? Day::today( ... );
 	}
 
-	/** The day is fixed here, when the view happens, not when it is flushed (C21). */
 	public function record( int $post_id ): bool {
 		$day = ( $this->today )();
 		if ( 'redis' === $this->config->backend() && $this->redis->add( $post_id, $day ) ) {

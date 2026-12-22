@@ -92,7 +92,6 @@ final class CliTest extends WP_UnitTestCase {
 
 	public function test_status_redis_shows_pending_leftover_next_flush_and_rows(): void {
 		global $wpdb;
-		// Post 5 is buffered on two days and counts once; `abc` is malformed and counts nowhere.
 		$this->own->hMSet( RedisBuffer::PENDING, array( '5:20261221' => 1, '5:20261222' => 2, '6' => 4, 'abc' => 9 ) );
 		$this->own->hMSet( Flusher::FLUSHING, array( '7:20261222' => 2 ) );
 		$wpdb->query( 'INSERT INTO `' . LVC\schema()->table() . '` (post_id, views) VALUES (900001, 1)' );
@@ -122,7 +121,6 @@ final class CliTest extends WP_UnitTestCase {
 		$this->assertSame( array(), self::out( 'warning' ) );
 	}
 
-	/** I.cli: `history start` is the first day with a history row; none yet before any. */
 	public function test_status_shows_history_start(): void {
 		global $wpdb;
 		$this->assertNull( self::cli()->report()['history_start'] );

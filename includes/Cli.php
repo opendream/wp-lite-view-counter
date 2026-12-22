@@ -248,9 +248,6 @@ final class Cli {
 	}
 
 	/**
-	 * Distinct posts and views in a Redis hash; a post buffered on several days counts once.
-	 * Malformed fields are skipped: the next flush drops them.
-	 *
 	 * @return array{posts: int, views: int}|null
 	 */
 	private function hash_size( \Redis $redis, string $key ): ?array {

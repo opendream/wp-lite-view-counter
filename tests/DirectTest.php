@@ -99,10 +99,9 @@ final class DirectTest extends WP_UnitTestCase {
 		);
 	}
 
-	/** V8, V25: one view is one transaction of three upserts (counts, days, months) and nothing else. */
 	public function test_one_view_is_one_transaction_of_three_upserts(): void {
 		[ $direct, $table ] = $this->writer( true );
-		$direct->add( 20, self::day() ); // Warm the per-request column-mode cache.
+		$direct->add( 20, self::day() );
 
 		$queries = array();
 		$spy     = static function ( string $q ) use ( &$queries ): string {
@@ -152,7 +151,6 @@ final class DirectTest extends WP_UnitTestCase {
 		$this->assertSame( '3', $this->row( $table, 50 )['views'] );
 	}
 
-	/** V25: a failed write leaves nothing in any table, returns false and prints nothing. */
 	public function test_failed_write_returns_false_silently_and_logs(): void {
 		global $wpdb;
 		$break = static fn ( string $q ): string => str_contains( $q, '_months`' ) && str_starts_with( $q, 'INSERT' ) ? 'INSERT INTO lvc_no_such_table (x) VALUES (1)' : $q;

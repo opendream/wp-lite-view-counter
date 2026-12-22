@@ -5,7 +5,6 @@ use LVC\Day;
 use LVC\Field;
 use LVC\Tally;
 
-/** Day, Field and Tally: the value shapes of the history write path (C21, V25, V26, I.redis). */
 final class TallyTest extends WP_UnitTestCase {
 
 	private string $old_tz = '';
@@ -53,11 +52,10 @@ final class TallyTest extends WP_UnitTestCase {
 		$this->assertSame( '2028-02-29', Day::from_key( '20280229' )?->sql() );
 	}
 
-	/** C21: the day is the date in the site timezone at the moment of the call. */
 	public function test_today_follows_the_site_timezone(): void {
-		update_option( 'timezone_string', 'Pacific/Kiritimati' ); // UTC+14.
+		update_option( 'timezone_string', 'Pacific/Kiritimati' );
 		$ahead = Day::today()->sql();
-		update_option( 'timezone_string', 'Pacific/Pago_Pago' ); // UTC-11.
+		update_option( 'timezone_string', 'Pacific/Pago_Pago' );
 		$behind = Day::today()->sql();
 
 		$this->assertSame( wp_date( 'Y-m-d', null, new DateTimeZone( 'Pacific/Kiritimati' ) ), $ahead );
@@ -106,7 +104,7 @@ final class TallyTest extends WP_UnitTestCase {
 		$tally->add( 7, Day::from_key( '20261201' ), 3 );
 		$tally->add( 7, Day::from_key( '20261202' ), 1 );
 		$tally->add( 8, Day::from_key( '20261201' ), 4 );
-		$tally->add( 7, null, 10 ); // Legacy field.
+		$tally->add( 7, null, 10 );
 
 		$this->assertFalse( $tally->is_empty() );
 		$this->assertSame( array( 7 => 16, 8 => 4 ), $tally->per_post() );

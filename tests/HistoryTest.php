@@ -13,7 +13,6 @@ use LVC\ViewsRequest;
 
 require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
-/** T22: the per-post history page (I.history, V24, V30, C3, C21, C22). */
 final class HistoryTest extends WP_UnitTestCase {
 
 	use IsolatesPluginTables;
@@ -51,7 +50,7 @@ final class HistoryTest extends WP_UnitTestCase {
 		return Day::from_sql( '2026-12-21' ) ?? throw new LogicException( 'bad day' );
 	}
 
-	/** Written through the real CountsWriter, so counts, days and months agree (V27). @param array<string, int> $days */
+	/** @param array<string, int> $days */
 	private function days( int $post_id, array $days ): void {
 		global $wpdb;
 		$tally = new Tally();
@@ -69,7 +68,6 @@ final class HistoryTest extends WP_UnitTestCase {
 		return ( new History( $GLOBALS['wpdb'], LVC\schema() ) )->start();
 	}
 
-	/** The page for a request, with today fixed at 2026-12-21. */
 	private function page( array $get ): string {
 		$request = $this->request( $get, $this->history_start() );
 		$this->assertNotNull( $request );
@@ -79,7 +77,6 @@ final class HistoryTest extends WP_UnitTestCase {
 		return (string) ob_get_clean();
 	}
 
-	/** The whole admin page as the user gets it (real today). */
 	private function admin_page( array $get, ?string $role = null ): string {
 		if ( null !== $role ) {
 			wp_set_current_user( self::factory()->user->create( array( 'role' => $role ) ) );
@@ -95,7 +92,7 @@ final class HistoryTest extends WP_UnitTestCase {
 		return (string) ob_get_clean();
 	}
 
-	/** @return array<int, array{string, string, string}> [label, value, row class] of the history table */
+	/** @return array<int, array{string, string, string}> */
 	private function rows( string $html ): array {
 		preg_match( '#<table[^>]*lvc-history.*?</table>#s', $html, $table );
 		preg_match_all( '#<tr([^>]*)>\s*<th scope="row">(.*?)</th>\s*<td>(.*?)</td>\s*</tr>#s', $table[0] ?? '', $m, PREG_SET_ORDER );
@@ -103,7 +100,7 @@ final class HistoryTest extends WP_UnitTestCase {
 		return array_map( static fn ( array $r ): array => array( trim( html_entity_decode( strip_tags( $r[2] ) ) ), trim( strip_tags( $r[3] ) ), $r[1] ), $m );
 	}
 
-	/** @return string[] hrefs of anchors whose text starts with `$text`, entity-decoded */
+	/** @return string[] */
 	private function hrefs( string $html, string $text ): array {
 		preg_match_all( '#<a [^>]*href="([^"]*)"[^>]*>\s*' . preg_quote( $text, '#' ) . '#', $html, $m );
 
@@ -123,8 +120,6 @@ final class HistoryTest extends WP_UnitTestCase {
 		}
 		$GLOBALS['wpdb']->queries = array();
 	}
-
-	// --- request: tabs, defaults, cap, bad input ---
 
 	public function test_each_tab_has_its_default_range(): void {
 		$daily = $this->request( array() );
@@ -225,8 +220,6 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( array(), array_values( array_filter( array_column( $mine, 0 ), static fn ( string $sql ): bool => str_contains( $sql, 'lite_view_counts' ) ) ) );
 	}
 
-	// --- storage reads ---
-
 	public function test_rows_reads_one_bucket_map_per_unit(): void {
 		global $wpdb;
 		$history = new History( $wpdb, LVC\schema() );
@@ -258,8 +251,6 @@ final class HistoryTest extends WP_UnitTestCase {
 	public function test_the_cli_report_takes_the_history_start_from_history(): void {
 		$this->assertSame( '2025-03-14', LVC\cli()->report()['history_start'] );
 	}
-
-	// --- the page ---
 
 	public function test_the_daily_tab_lists_every_day_of_the_range_with_zeros_and_a_sum(): void {
 		$html = $this->page( array( 'lvc_from' => '2026-12-01', 'lvc_to' => '2026-12-10' ) );
@@ -371,8 +362,6 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertStringContainsString( '100 imported', $text );
 		$this->assertStringContainsString( '14 Mar 2025', $text, 'history start' );
 	}
-
-	// --- links ---
 
 	public function test_row_links_go_one_level_down_and_keep_lvc_back(): void {
 		$back = http_build_query( array( 'lvc_period' => 'month', 'lvc_from' => '2026-09', 'lvc_to' => '2026-12', 'orderby' => 'title' ) );
@@ -497,8 +486,6 @@ final class HistoryTest extends WP_UnitTestCase {
 		$this->assertSame( array( 'lvc_has' => 'with' ), $partly->back->url_args(), 'valid parts survive, the rest is defaulted' );
 		$this->assertSame( 'lvc_has=with', $partly->back_query() );
 	}
-
-	// --- V24, V30 ---
 
 	public function test_a_page_load_reads_history_with_at_most_two_selects_and_writes_nothing(): void {
 		global $wpdb;

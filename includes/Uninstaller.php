@@ -5,13 +5,6 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/**
- * Plugin removal (I.uninstall). Keeps every count and the history unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20).
- *
- * Kept tables → the install marker stays too, so a reinstall does not seed from PVC again over
- * `initial_value` numbers replaced since (V22). Dropped tables (counts, `_days`, `_months`) → the marker and the Redis keys go
- * with it, so a reinstall creates the table and starts from nothing.
- */
 final class Uninstaller {
 
 	public const REDIS_KEYS = array( RedisBuffer::PENDING, Flusher::FLUSHING, Flusher::LOCK );
@@ -31,7 +24,6 @@ final class Uninstaller {
 		$this->buffer = $buffer;
 	}
 
-	/** @return bool True when the tables were dropped. */
 	public function run(): bool {
 		wp_clear_scheduled_hook( 'lvc_flush' );
 

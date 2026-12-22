@@ -8,7 +8,6 @@ use LVC\Tally;
 
 require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
-/** V25, V26, V27: counts, `_days` and `_months` are written together or not at all. */
 final class CountsWriterTest extends WP_UnitTestCase {
 
 	use IsolatesPluginTables;
@@ -60,7 +59,7 @@ final class CountsWriterTest extends WP_UnitTestCase {
 		return Day::from_key( $ymd8 ) ?? throw new LogicException( "bad day {$ymd8}" );
 	}
 
-	/** @return array<string, string> key → views, for one history table */
+	/** @return array<string, string> */
 	private function history( string $table, string $column ): array {
 		global $wpdb;
 		$out = array();
@@ -113,7 +112,6 @@ final class CountsWriterTest extends WP_UnitTestCase {
 			$this->snapshot( $schema )
 		);
 
-		// A second write adds to the same rows.
 		$again = new Tally();
 		$again->add( 11, self::day( '20261201' ), 5 );
 		$this->assertTrue( $writer->write( $again ) );
@@ -132,7 +130,6 @@ final class CountsWriterTest extends WP_UnitTestCase {
 		);
 	}
 
-	/** V5 in fallback mode: the counts upsert keeps `total` equal to `initial_value + views`. */
 	public function test_fallback_total_stays_in_step(): void {
 		global $wpdb;
 		[ $writer, $schema ] = $this->writer( false );
@@ -148,7 +145,6 @@ final class CountsWriterTest extends WP_UnitTestCase {
 		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->table() . '` WHERE total <> initial_value + views' ) );
 	}
 
-	/** V26: a legacy field counts toward `views` only. */
 	public function test_legacy_views_reach_counts_only(): void {
 		[ $writer, $schema ] = $this->writer();
 
@@ -192,15 +188,10 @@ final class CountsWriterTest extends WP_UnitTestCase {
 		$this->assertSame( 0, $queries );
 	}
 
-	/**
-	 * V25, V26: whichever statement fails, nothing is kept in any table.
-	 *
-	 * @dataProvider failing_tables
-	 */
+	/** @dataProvider failing_tables */
 	public function test_failure_rolls_back_every_table( string $fail ): void {
 		[ $writer, $schema ] = $this->writer();
 
-		// A committed baseline the failed write must not disturb.
 		$base = new Tally();
 		$base->add( 31, self::day( '20261201' ), 1 );
 		$this->assertTrue( $writer->write( $base ) );
@@ -227,7 +218,6 @@ final class CountsWriterTest extends WP_UnitTestCase {
 		$this->assertSame( $before, $this->snapshot( $schema ), 'no partial write in any table' );
 		$this->assertStringContainsString( '[lvc] write of 2 posts failed, rolled back', (string) file_get_contents( $this->log_file ) );
 
-		// The connection is usable again and a retry succeeds in full.
 		$this->assertTrue( $writer->write( $tally ) );
 		$after = $this->snapshot( $schema );
 		$this->assertSame( array( 31 => '6', 32 => '2' ), $after['counts'] );
@@ -242,11 +232,7 @@ final class CountsWriterTest extends WP_UnitTestCase {
 		);
 	}
 
-	/**
-	 * V25: a failing START TRANSACTION or COMMIT is a failed write, with nothing kept.
-	 *
-	 * @dataProvider control_statements
-	 */
+	/** @dataProvider control_statements */
 	public function test_failed_transaction_control_writes_nothing( string $statement ): void {
 		[ $writer, $schema ] = $this->writer();
 		$break = static fn ( string $q ): string => $statement === $q ? "{$statement} lvc broken" : $q;

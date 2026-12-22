@@ -5,7 +5,6 @@ namespace LVC;
 
 defined( 'ABSPATH' ) || exit;
 
-/** `direct` backend: one view is one transaction over counts, `_days` and `_months` (V8, V25). */
 final class Direct {
 
 	private CountsWriter $writer;
@@ -14,7 +13,6 @@ final class Direct {
 		$this->writer = $writer;
 	}
 
-	/** Adds one view on `$day`. Never prints or throws; false (and a log line) when the write fails. */
 	public function add( int $post_id, Day $day ): bool {
 		if ( $post_id <= 0 ) {
 			return false;

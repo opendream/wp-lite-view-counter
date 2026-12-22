@@ -76,7 +76,6 @@ test( 'View counts page: search from page 2 returns to page 1, one toggle button
 	await expect( page.locator( 'table.wp-list-table tbody tr' ) ).toHaveCount( 2 );
 } );
 
-// I.admin Period (v1.1): the list ranked by views in a Month range and in a Day range across a month edge.
 test( 'View counts page: period list, Month range and Day range across a month edge', async ( { page }, testInfo ) => {
 	const tag = randomBytes( 3 ).toString( 'hex' );
 	const title = ( n ) => `lvc period ${ tag } ${ n }`;
@@ -138,7 +137,6 @@ test( 'View counts page: period list, Month range and Day range across a month e
 	await expect( page.locator( 'th#imported' ) ).toHaveCount( 1 );
 } );
 
-// I.history: open History from a Month-period list, change tab and range, go Back: the list is as it was left.
 test( 'History page: greyed pre-history rows, tabs, 366-day cap, Back restores the list range', async ( { page }, testInfo ) => {
 	const tag = randomBytes( 3 ).toString( 'hex' );
 	const title = `lvc history ${ tag }`;
