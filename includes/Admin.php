@@ -218,8 +218,8 @@ final class AdminPage {
 	 *
 	 * @param array<string, string> $args
 	 */
-	public static function url( array $args ): string {
-		return add_query_arg( array_map( 'rawurlencode', array( 'page' => self::SLUG ) + $args ), admin_url( 'index.php' ) );
+	public static function url( array $args, string $slug = self::SLUG ): string {
+		return add_query_arg( array_map( 'rawurlencode', array( 'page' => $slug ) + $args ), admin_url( 'index.php' ) );
 	}
 
 	/** `admin_menu` action. False when the user lacks the capability. */
