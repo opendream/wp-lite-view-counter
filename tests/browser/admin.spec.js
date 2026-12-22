@@ -137,3 +137,64 @@ test( 'View counts page: period list, Month range and Day range across a month e
 	await page.locator( '.lvc-units a', { hasText: 'All time' } ).click();
 	await expect( page.locator( 'th#imported' ) ).toHaveCount( 1 );
 } );
+
+// I.history: open History from a Month-period list, change tab and range, go Back: the list is as it was left.
+test( 'History page: greyed pre-history rows, tabs, 366-day cap, Back restores the list range', async ( { page }, testInfo ) => {
+	const tag = randomBytes( 3 ).toString( 'hex' );
+	const title = `lvc history ${ tag }`;
+	wp( 'eval', `$id = wp_insert_post( array( 'post_title' => '${ title }', 'post_status' => 'publish' ) ); $tally = new LVC\\Tally(); foreach ( array( '2026-11-28' => 4, '2026-12-01' => 10, '2026-12-03' => 1 ) as $day => $views ) { $tally->add( $id, LVC\\Day::from_sql( $day ), $views ); } LVC\\counts_writer()->write( $tally ); global $wpdb; $wpdb->query( $wpdb->prepare( 'UPDATE ' . LVC\\schema()->table() . ' SET initial_value = %d WHERE post_id = %d', 120, $id ) );` );
+	wp( 'user', 'update', 'admin', `--user_pass=${ PASSWORD }` );
+
+	await page.setViewportSize( { width: 1280, height: 1000 } );
+	await page.goto( '/wp-login.php' );
+	await page.fill( '#user_login', 'admin' );
+	await page.fill( '#user_pass', PASSWORD );
+	await page.click( '#wp-submit' );
+	const shot = async ( name ) => {
+		await page.screenshot( { path: testInfo.outputPath( name ), fullPage: true } );
+		await page.screenshot( { path: `test-results/${ name }`, fullPage: true } );
+	};
+	const listUrl = `lvc_period=month&lvc_from=2026-09&lvc_to=2026-12&lvc_has=with&s=${ encodeURIComponent( tag ) }`;
+
+	await page.goto( `/wp-admin/index.php?page=lvc-views&${ listUrl }` );
+	const row = page.locator( 'table.wp-list-table tbody tr', { hasText: title } );
+	await row.hover();
+	await row.getByRole( 'link', { name: 'History', exact: true } ).click();
+
+	await expect( page ).toHaveURL( /lvc_view=monthly&lvc_from=2026-09&lvc_to=2026-12/ );
+	await expect( page.locator( 'h1' ) ).toHaveText( title );
+	await expect( page.locator( 'a.nav-tab-active' ) ).toHaveText( 'Monthly' );
+	await expect( page.locator( 'table.lvc-history tbody tr' ) ).toHaveCount( 4 );
+	await expect( page.locator( '.lvc-hist-total' ) ).toContainText( '135 total views = 120 imported + 15 counted' );
+	await shot( 'history-monthly.png' );
+
+	await page.locator( 'a.nav-tab', { hasText: 'Daily' } ).click();
+	await expect( page.locator( 'a.nav-tab-active' ) ).toHaveText( 'Daily' );
+	await page.fill( '#lvc-lvc_from', '2026-11-20' );
+	await page.fill( '#lvc-lvc_to', '2026-12-05' );
+	await page.locator( '.lvc-range button' ).click();
+	await expect( page.locator( 'table.lvc-history tbody tr' ) ).toHaveCount( 16 );
+	const grey = page.locator( 'table.lvc-history tr.lvc-nohistory' );
+	expect( await grey.count() ).toBeGreaterThan( 0 );
+	await expect( grey.first().locator( 'td' ) ).toHaveText( 'no history' );
+	await expect( page.locator( 'table.lvc-history tbody tr', { hasText: 'Tue 1 Dec 2026' } ) ).toContainText( '10' );
+	await shot( 'history-daily.png' );
+
+	await page.goto( page.url().replace( /lvc_from=[^&]*&lvc_to=[^&]*/, 'lvc_from=2025-01-01&lvc_to=2026-12-05' ) );
+	await expect( page.locator( '.lvc-cap' ) ).toContainText( '366 days' );
+	await expect( page.locator( 'table.lvc-history tbody tr' ) ).toHaveCount( 366 );
+	await shot( 'history-capped.png' );
+
+	await page.locator( 'a.nav-tab', { hasText: 'Yearly' } ).click();
+	await expect( page.locator( 'a.nav-tab-active' ) ).toHaveText( 'Yearly' );
+	await page.locator( 'a.lvc-back' ).click();
+
+	await expect( page.locator( 'h1' ) ).toHaveText( 'View counts' );
+	await expect( page ).toHaveURL( /lvc_period=month/ );
+	await expect( page ).toHaveURL( /lvc_from=2026-09&lvc_to=2026-12/ );
+	await expect( page ).toHaveURL( /lvc_has=with/ );
+	await expect( page.locator( 'select#lvc-lvc_from' ) ).toHaveValue( '2026-09' );
+	await expect( page.locator( 'select#lvc-lvc_to' ) ).toHaveValue( '2026-12' );
+	await expect( page.locator( 'th#period' ) ).toContainText( 'Views · Sep–Dec 2026' );
+	await expect( page.locator( 'table.wp-list-table tbody .row-title' ) ).toHaveText( [ title ] );
+} );
