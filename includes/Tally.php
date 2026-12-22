@@ -15,10 +15,11 @@ final class ViewField {
 	}
 }
 
-/** A decoded click field. The URL is normalised (C27); its kind is not in the field (see `Target::from_stored`). */
+/** A decoded click field. The kind is the field's prefix; the URL is normalised for it (C27). */
 final class ClickField {
 
 	public function __construct(
+		public readonly ClickKind $kind,
 		public readonly int $post_id,
 		public readonly Day $day,
 		public readonly string $url
@@ -28,7 +29,7 @@ final class ClickField {
 
 /**
  * The Redis hash field (I.redis): a view bucket `<post_id>:<YYYYMMDD>` (or legacy `<post_id>`), or a click
- * `c:<post_id>:<YYYYMMDD>:<url>`, the URL last because it may hold colons.
+ * `f:<post_id>:<YYYYMMDD>:<url>` (file) or `l:…` (link), the URL last because it may hold colons.
  */
 final class Field {
 
@@ -37,12 +38,18 @@ final class Field {
 	}
 
 	public static function encode_click( Click $click ): string {
-		return 'c:' . $click->post_id . ':' . $click->day->key() . ':' . $click->target->url;
+		$prefix = ClickKind::File === $click->target->kind ? 'f:' : 'l:';
+		return $prefix . $click->post_id . ':' . $click->day->key() . ':' . $click->target->url;
 	}
 
 	public static function decode( string $field ): ViewField|ClickField|null {
-		if ( str_starts_with( $field, 'c:' ) ) {
-			return self::decode_click( substr( $field, 2 ) );
+		$kind = match ( substr( $field, 0, 2 ) ) {
+			'f:'    => ClickKind::File,
+			'l:'    => ClickKind::Link,
+			default => null,
+		};
+		if ( null !== $kind ) {
+			return self::decode_click( $kind, substr( $field, 2 ) );
 		}
 
 		$parts = explode( ':', $field, 2 );
@@ -56,17 +63,17 @@ final class Field {
 		return null === $day ? null : new ViewField( (int) $parts[0], $day );
 	}
 
-	private static function decode_click( string $rest ): ?ClickField {
+	private static function decode_click( ClickKind $kind, string $rest ): ?ClickField {
 		$parts = explode( ':', $rest, 3 );
 		if ( 3 !== count( $parts ) || ! ctype_digit( $parts[0] ) ) {
 			return null;
 		}
 		$day = Day::from_key( $parts[1] );
 		$url = $parts[2];
-		if ( null === $day || Target::normalise( $url, ClickKind::Link ) !== $url ) {
+		if ( null === $day || null === Target::stored( $kind, $url ) ) {
 			return null;
 		}
-		return new ClickField( (int) $parts[0], $day, $url );
+		return new ClickField( $kind, (int) $parts[0], $day, $url );
 	}
 }
 
