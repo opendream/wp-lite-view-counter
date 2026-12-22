@@ -35,7 +35,7 @@ final class Cli {
 	}
 
 	/**
-	 * Shows the backend in use, why it is direct, buffered counts, the next flush and the table size.
+	 * Shows the backend in use, why it is direct, buffered counts, the next flush, the table size and the first day with history.
 	 *
 	 * ## EXAMPLES
 	 *
@@ -61,6 +61,7 @@ final class Cli {
 		}
 		\WP_CLI::line( 'next flush: ' . ( null === $r['next_flush'] ? 'not scheduled' : gmdate( 'Y-m-d H:i:s', $r['next_flush'] ) . ' UTC' ) );
 		\WP_CLI::line( 'table rows: ' . ( null === $r['rows'] ? 'table missing' : (string) $r['rows'] ) );
+		\WP_CLI::line( 'history start: ' . ( $r['history_start'] ?? 'none yet' ) );
 
 		foreach ( $r['warnings'] as $warning ) {
 			\WP_CLI::warning( $warning );
@@ -169,6 +170,7 @@ final class Cli {
 	 *     flushing_views: int,
 	 *     next_flush: ?int,
 	 *     rows: ?int,
+	 *     history_start: ?string,
 	 *     warnings: string[]
 	 * }
 	 */
@@ -184,6 +186,7 @@ final class Cli {
 			'flushing_views'   => 0,
 			'next_flush'       => null,
 			'rows'             => null,
+			'history_start'    => null,
 			'warnings'         => array(),
 		);
 
@@ -209,8 +212,10 @@ final class Cli {
 
 		$suppressed = $this->db->suppress_errors( true );
 		$rows       = $this->db->get_var( "SELECT COUNT(*) FROM `{$this->schema->table()}`" );
+		$start      = $this->db->get_var( "SELECT MIN(`day`) FROM `{$this->schema->days_table()}`" );
 		$this->db->suppress_errors( $suppressed );
-		$r['rows'] = null === $rows ? null : (int) $rows;
+		$r['rows']          = null === $rows ? null : (int) $rows;
+		$r['history_start'] = null === $start ? null : (string) $start;
 
 		return $r;
 	}
@@ -242,19 +247,33 @@ final class Cli {
 		}
 	}
 
-	/** @return array{posts: int, views: int}|null */
+	/**
+	 * Distinct posts and views in a Redis hash; a post buffered on several days counts once.
+	 * Malformed fields are skipped: the next flush drops them.
+	 *
+	 * @return array{posts: int, views: int}|null
+	 */
 	private function hash_size( \Redis $redis, string $key ): ?array {
 		try {
-			$values = $redis->hVals( $key );
+			$all = $redis->hGetAll( $key );
 		} catch ( \RedisException $e ) {
 			return null;
 		}
-		if ( ! is_array( $values ) ) {
+		if ( ! is_array( $all ) ) {
 			return null;
 		}
+		$posts = array();
+		$views = 0;
+		foreach ( $all as $field => $count ) {
+			$decoded = Field::decode( (string) $field );
+			if ( null !== $decoded ) {
+				$posts[ $decoded[0] ] = true;
+				$views               += (int) $count;
+			}
+		}
 		return array(
-			'posts' => count( $values ),
-			'views' => array_sum( array_map( 'intval', $values ) ),
+			'posts' => count( $posts ),
+			'views' => $views,
 		);
 	}
 }

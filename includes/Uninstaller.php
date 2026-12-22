@@ -6,10 +6,10 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Plugin removal (I.uninstall). Keeps every count unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20).
+ * Plugin removal (I.uninstall). Keeps every count and the history unless `LVC_DROP_TABLE_ON_UNINSTALL` is true (V20).
  *
- * Kept table → the install marker stays too, so a reinstall does not seed from PVC again over
- * `initial_value` numbers replaced since (V22). Dropped table → the marker and the Redis keys go
+ * Kept tables → the install marker stays too, so a reinstall does not seed from PVC again over
+ * `initial_value` numbers replaced since (V22). Dropped tables (counts, `_days`, `_months`) → the marker and the Redis keys go
  * with it, so a reinstall creates the table and starts from nothing.
  */
 final class Uninstaller {
@@ -31,7 +31,7 @@ final class Uninstaller {
 		$this->buffer = $buffer;
 	}
 
-	/** @return bool True when the table was dropped. */
+	/** @return bool True when the tables were dropped. */
 	public function run(): bool {
 		wp_clear_scheduled_hook( 'lvc_flush' );
 
@@ -40,11 +40,12 @@ final class Uninstaller {
 		}
 
 		$suppressed = $this->db->suppress_errors( true );
-		$dropped    = $this->db->query( "DROP TABLE IF EXISTS `{$this->schema->table()}`" );
+		$tables     = array( $this->schema->table(), $this->schema->days_table(), $this->schema->months_table() );
+		$dropped    = $this->db->query( 'DROP TABLE IF EXISTS `' . implode( '`, `', $tables ) . '`' );
 		$error      = $this->db->last_error;
 		$this->db->suppress_errors( $suppressed );
 		if ( false === $dropped ) {
-			error_log( sprintf( '[lvc] uninstall: dropping %s failed: %s', $this->schema->table(), $error ) );
+			error_log( sprintf( '[lvc] uninstall: dropping %s failed: %s', implode( ', ', $tables ), $error ) );
 			return false;
 		}
 
