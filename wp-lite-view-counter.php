@@ -32,6 +32,8 @@ require_once __DIR__ . '/includes/Recorder.php';
 require_once __DIR__ . '/includes/Flusher.php';
 require_once __DIR__ . '/includes/Read.php';
 require_once __DIR__ . '/includes/Ordering.php';
+require_once __DIR__ . '/includes/Period.php';
+require_once __DIR__ . '/includes/PeriodViews.php';
 require_once __DIR__ . '/includes/Endpoint.php';
 require_once __DIR__ . '/includes/Beacon.php';
 require_once __DIR__ . '/includes/Uninstaller.php';
