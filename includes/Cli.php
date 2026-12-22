@@ -263,8 +263,8 @@ final class Cli {
 		$views = 0;
 		foreach ( $all as $field => $count ) {
 			$decoded = Field::decode( (string) $field );
-			if ( null !== $decoded ) {
-				$posts[ $decoded[0] ] = true;
+			if ( $decoded instanceof ViewField ) {
+				$posts[ $decoded->post_id ] = true;
 				$views               += (int) $count;
 			}
 		}

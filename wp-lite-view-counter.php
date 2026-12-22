@@ -23,6 +23,7 @@ const LVC_PLUGIN_FILE = __FILE__;
 require_once __DIR__ . '/includes/Config.php';
 require_once __DIR__ . '/includes/Schema.php';
 require_once __DIR__ . '/includes/Day.php';
+require_once __DIR__ . '/includes/Click.php';
 require_once __DIR__ . '/includes/Tally.php';
 require_once __DIR__ . '/includes/CountsWriter.php';
 require_once __DIR__ . '/includes/Importer.php';

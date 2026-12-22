@@ -20,6 +20,7 @@ final class Config {
 	public const DEFAULT_REDIS_PORT     = 6379;
 	public const DEFAULT_FLUSH_INTERVAL = 300;
 	public const DEFAULT_POST_TYPES     = array( 'post' );
+	public const DEFAULT_DOWNLOAD_EXTENSIONS = array( 'pdf', 'zip', 'rar', '7z', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'odt', 'ods', 'odp', 'rtf', 'txt', 'csv', 'epub', 'mp3', 'mp4' );
 	public const DEFAULT_BOT_PATTERN    = '~bot|crawl|spider|slurp|preview|headless|lighthouse|curl|wget|python|http-?client|okhttp|go-http|axios|guzzle|libwww|java/|node-fetch|undici~i';
 
 	/** @var callable(string): mixed */
@@ -105,6 +106,18 @@ final class Config {
 		$filtered = apply_filters( 'lvc_post_types', $types );
 
 		return is_array( $filtered ) ? self::clean_list( $filtered ) : $types;
+	}
+
+	/**
+	 * File extensions that count as a download (C24): lower-case, no dot.
+	 *
+	 * @return string[]
+	 */
+	public function download_extensions(): array {
+		$filtered = apply_filters( 'lvc_download_extensions', self::DEFAULT_DOWNLOAD_EXTENSIONS );
+		$clean    = is_array( $filtered ) ? $filtered : self::DEFAULT_DOWNLOAD_EXTENSIONS;
+
+		return array_values( array_unique( array_map( static fn ( string $e ): string => strtolower( ltrim( $e, '.' ) ), self::clean_list( $clean ) ) ) );
 	}
 
 	/**
