@@ -39,8 +39,8 @@ In scope:
 
 Out of scope for v1:
 
-- per-day, per-week or per-month history (only lifetime totals);
-- charts and per-period reports in wp-admin (a read-only list of lifetime totals was added on 2026-12-21: editors asked to see which posts are read without running WP-CLI; per-day history waits for its own design, since it changes the write path);
+- per-day, per-week or per-month history (only lifetime totals). Added in v1.1 (2026-12-22): editors asked to see views by day, month and year with filters, then for From–To ranges. Per-day and per-month tables are written with the totals, because summing raw day rows on every admin page was too slow on a small managed database (32 MB buffer pool); see SPEC C23;
+- charts in wp-admin (a read-only list of lifetime totals was added on 2026-12-21: editors asked to see which posts are read without running WP-CLI; v1.1 adds a period choice to it and a per-post history table with inline bars, still no charts);
 - multisite network activation;
 - exact de-duplication of unique visitors;
 - an `apcu` buffer backend (dropped 2026-12-16: each server keeps its own counts, a PHP-FPM restart loses unflushed counts, and APCu cannot move the pending set aside atomically for a flush);
