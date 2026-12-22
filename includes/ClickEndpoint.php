@@ -9,8 +9,9 @@ defined( 'ABSPATH' ) || exit;
  * The click endpoint (I.clicks_rest; I.clicks_ajax reuses `answer_click()`).
  *
  * Bot filtering and the countable-post check stay with `Endpoint`, which this class asks, so there is one owner
- * for each. Order: bot (V7), field shape, `Target::parse` (V33), link-in-content (V34). An accepted click makes
- * exactly one call to the recorder and nothing else (V32); nothing about the client is kept (V41).
+ * for each. Order: bot (V7), field shape, `Target::parse` (V33), source post and link-in-content (V34). An
+ * accepted click makes exactly one call to the recorder and nothing else (V32); nothing about the client is kept
+ * (V41).
  */
 final class ClickEndpoint {
 
@@ -40,7 +41,6 @@ final class ClickEndpoint {
 		if ( strlen( $u ) > self::MAX_URL || 1 !== preg_match( '/^(0|[1-9]\d{0,18})$/', $p ) ) {
 			return 404;
 		}
-		$post_id    = (int) $p;
 		$uploads    = UploadsDir::current();
 		$extensions = $this->config->download_extensions();
 		$target     = Target::parse( $u, $uploads, (string) wp_parse_url( home_url(), PHP_URL_HOST ), $extensions );
@@ -48,27 +48,31 @@ final class ClickEndpoint {
 			return 404;
 		}
 
-		if ( ClickKind::Link === $target->kind ) {
-			if ( ! $this->views->is_countable( $post_id ) || ! $this->content_links_to( $post_id, $target, $uploads, $extensions ) ) {
-				return 404;
-			}
-		} elseif ( ! $this->views->is_countable( $post_id ) ) {
-			$post_id = 0; // V34: a file click from anywhere counts; the source is kept only when it is a counted post.
+		$post   = $this->source_post( (int) $p );
+		$linked = null !== $post && $this->content_links_to( $post, $target, $uploads, $extensions );
+		if ( ClickKind::Link === $target->kind && ! $linked ) {
+			return 404;
 		}
 
-		( $this->record )( new Click( $target, $post_id, Day::today() ) );
+		// V34: a file click from anywhere counts; its source post is kept only when that post links the file.
+		( $this->record )( new Click( $target, $linked ? $post->ID : 0, Day::today() ) );
 		return 204;
 	}
 
+	/** The post a click may be credited to: a counted post (V6 rule) without a password, whose content is public (V34). */
+	private function source_post( int $post_id ): ?\WP_Post {
+		$post = $this->views->is_countable( $post_id ) ? get_post( $post_id ) : null;
+		return $post instanceof \WP_Post && '' === $post->post_password ? $post : null;
+	}
+
 	/**
-	 * True when the raw `post_content` of the post holds an `<a href>` that, resolved against the permalink as a
-	 * browser does (V42), names `$target` (V34).
+	 * True when the raw `post_content` holds an `<a href>` that, resolved against the permalink as a browser does
+	 * (V42), names `$target` (V34).
 	 *
 	 * @param string[] $extensions
 	 */
-	private function content_links_to( int $post_id, Target $target, UploadsDir $uploads, array $extensions ): bool {
-		$post = get_post( $post_id );
-		if ( ! $post instanceof \WP_Post || ! str_contains( $post->post_content, '<' ) ) {
+	private function content_links_to( \WP_Post $post, Target $target, UploadsDir $uploads, array $extensions ): bool {
+		if ( ! str_contains( $post->post_content, '<' ) ) {
 			return false;
 		}
 		$base = BrowserUrl::parse( (string) get_permalink( $post ) );
