@@ -122,6 +122,28 @@ final class ViewsRequest {
 	}
 
 	/**
+	 * The list state the History page carries in `lvc_back`: url_args() plus a non-default sort and page.
+	 * Parsing it again gives an equal request.
+	 *
+	 * @return array<string, string>
+	 */
+	public function back_args(): array {
+		$args    = $this->url_args();
+		$default = Unit::All === $this->period->unit ? Sort::Total : Sort::Period;
+		if ( $this->sort !== $default ) {
+			$args['orderby'] = $this->sort->value;
+		}
+		if ( $this->order !== $this->sort->default_order() ) {
+			$args['order'] = $this->order->value;
+		}
+		if ( $this->paged > 1 ) {
+			$args['paged'] = (string) $this->paged;
+		}
+
+		return $args;
+	}
+
+	/**
 	 * WP_Query arguments, except the category and views filters (AdminPage::list_query).
 	 * Not cached: the page must show counts as flushed now.
 	 *
@@ -318,12 +340,19 @@ final class AdminPage {
 		}
 
 		$today   = Day::today();
+		$history = new History( $this->db, $this->schema );
+		$visit   = HistoryRequest::parse( $_GET, $types, $today, static fn (): ?Day => $history->start() );
+		if ( null !== $visit ) {
+			( new HistoryPage( $visit, $history, $today ) )->render();
+			return;
+		}
+
 		$report  = cli()->report();
 		$request = ViewsRequest::parse( $_GET, $types, $today );
 		$table   = new ViewsTable( $request, $types, $this, $this->db, $today, null === $report['history_start'] ? null : Day::from_sql( $report['history_start'] ) );
 		$table->prepare_items();
 
-		echo '<style>.column-type{width:9em}.column-date{width:10em}.column-imported,.column-counted,.column-total{width:8em}.wp-list-table .column-imported,.wp-list-table .column-counted,.wp-list-table .column-total{text-align:right}.wp-list-table th.column-total a{display:flex;justify-content:flex-end}.lvc-status{margin:1em 0}.column-period{width:11em;text-align:right}.wp-list-table th.column-period a{display:flex;justify-content:flex-end}.lvc-period{margin:1em 0}.lvc-period-bar,.lvc-units,.lvc-range,.lvc-steps{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.lvc-period-bar{gap:8px}.lvc-units{gap:0}.lvc-units .button{border-radius:0;margin-left:-1px}.lvc-units .button:first-child{border-radius:3px 0 0 3px;margin-left:0}.lvc-units .button:last-child{border-radius:0 3px 3px 0}.lvc-steps{gap:4px}.lvc-note{color:#50575e;margin:6px 0}.lvc-period .disabled{pointer-events:none;color:#a7aaad;border-color:#dcdcde}</style>';
+		echo '<style>.column-type{width:9em}.column-date{width:10em}.column-imported,.column-counted,.column-total{width:8em}.wp-list-table .column-imported,.wp-list-table .column-counted,.wp-list-table .column-total{text-align:right}.wp-list-table th.column-total a{display:flex;justify-content:flex-end}.lvc-status{margin:1em 0}.column-period{width:11em;text-align:right}.wp-list-table th.column-period a{display:flex;justify-content:flex-end}' . PeriodBar::CSS . '</style>';
 		echo '<div class="wrap"><h1 class="wp-heading-inline">' . esc_html__( 'View counts', 'wp-lite-view-counter' ) . '</h1><hr class="wp-header-end">';
 		$this->status_line( $report );
 		$table->period_bar();

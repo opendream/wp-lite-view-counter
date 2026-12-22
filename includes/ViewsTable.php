@@ -146,85 +146,40 @@ final class ViewsTable extends \WP_List_Table {
 	public function period_bar(): void {
 		$period = $this->request->period;
 		$base   = $this->bar_args();
-		$index  = admin_url( 'index.php' );
-
-		echo '<div class="lvc-period"><div class="lvc-period-bar">';
-		echo '<div class="lvc-units" role="group" aria-label="' . esc_attr__( 'Count views for', 'wp-lite-view-counter' ) . '">';
-		$units = array(
+		$units  = array();
+		foreach ( array(
 			Unit::All->value   => __( 'All time', 'wp-lite-view-counter' ),
 			Unit::Day->value   => __( 'Day', 'wp-lite-view-counter' ),
 			Unit::Month->value => __( 'Month', 'wp-lite-view-counter' ),
 			Unit::Year->value  => __( 'Year', 'wp-lite-view-counter' ),
+		) as $value => $label ) {
+			$args           = Unit::All->value === $value ? $base : $base + array( ViewsRequest::PERIOD_PARAM => $value );
+			$units[ $label ] = array( PeriodBar::url( $args ), $period->unit->value === $value );
+		}
+		$jump = array(
+			Unit::Day->value   => __( 'Today', 'wp-lite-view-counter' ),
+			Unit::Month->value => __( 'This month', 'wp-lite-view-counter' ),
+			Unit::Year->value  => __( 'This year', 'wp-lite-view-counter' ),
 		);
-		foreach ( $units as $value => $label ) {
-			$args    = Unit::All->value === $value ? $base : $base + array( ViewsRequest::PERIOD_PARAM => $value );
-			$current = $period->unit->value === $value;
-			printf(
-				'<a class="button%s" href="%s"%s>%s</a>',
-				$current ? ' button-primary' : '',
-				esc_url( add_query_arg( $args, $index ) ),
-				$current ? ' aria-current="page"' : '',
-				esc_html( $label )
-			);
-		}
-		echo '</div>';
 
-		if ( $this->in_period() ) {
-			$this->range_form( $period, $base );
-
-			$previous = $period->shift( -1 );
-			$next     = $period->shift( 1 );
-			echo '<span class="lvc-steps">';
-			echo $this->step( $previous, '‹', __( 'Previous', 'wp-lite-view-counter' ), null === $this->history_start || (string) $previous->end?->sql() < $this->history_start->sql(), $base );
-			echo $this->step( $next, '›', __( 'Next', 'wp-lite-view-counter' ), (string) $next->start?->sql() > $this->today->sql(), $base );
-			echo '</span>';
-			$jump = array(
-				Unit::Day->value   => __( 'Today', 'wp-lite-view-counter' ),
-				Unit::Month->value => __( 'This month', 'wp-lite-view-counter' ),
-				Unit::Year->value  => __( 'This year', 'wp-lite-view-counter' ),
-			);
-			printf( '<a class="button" href="%s">%s</a>', esc_url( add_query_arg( $base + $this->period_args( Period::current( $period->unit, $this->today ) ), $index ) ), esc_html( $jump[ $period->unit->value ] ) );
-		}
-		echo '</div>';
+		echo '<div class="lvc-period">';
+		( new PeriodBar(
+			$period,
+			$this->today,
+			$this->history_start,
+			$base,
+			fn ( Period $p ): array => $this->period_args( $p ),
+			fn (): int => $this->first_year(),
+			$units,
+			$this->in_period() ? Period::current( $period->unit, $this->today ) : null,
+			$jump[ $period->unit->value ] ?? ''
+		) )->render();
 		$this->period_notes();
 		echo '</div>';
 	}
 
-	/** @param array<string, string> $base */
-	private function range_form( Period $period, array $base ): void {
-		$unit = $period->unit;
-		echo '<form method="get" class="lvc-range" aria-label="' . esc_attr__( 'Range', 'wp-lite-view-counter' ) . '">';
-		foreach ( $base + array( ViewsRequest::PERIOD_PARAM => $unit->value ) as $name => $value ) {
-			printf( '<input type="hidden" name="%s" value="%s">', esc_attr( $name ), esc_attr( $value ) );
-		}
-		$input = function ( string $name, string $label, string $value ) use ( $unit ): void {
-			$id = esc_attr( 'lvc-' . $name );
-			if ( Unit::Day === $unit ) {
-				printf( '<label class="screen-reader-text" for="%1$s">%2$s</label><input id="%1$s" type="date" max="%5$s" name="%3$s" value="%4$s" required>', $id, esc_html( $label ), esc_attr( $name ), esc_attr( $value ), esc_attr( $this->today->sql() ) );
-				return;
-			}
-			printf( '<label class="screen-reader-text" for="%1$s">%2$s</label><select id="%1$s" name="%3$s">', $id, esc_html( $label ), esc_attr( $name ) );
-			foreach ( $this->bound_options( $unit, array( (string) $this->request->period->from_param(), (string) $this->request->period->to_param() ) ) as $option => $text ) {
-				printf( '<option value="%s"%s>%s</option>', esc_attr( $option ), selected( $option, $value, false ), esc_html( $text ) );
-			}
-			echo '</select>';
-		};
-		echo '<span aria-hidden="true">' . esc_html__( 'From', 'wp-lite-view-counter' ) . '</span>';
-		$input( ViewsRequest::FROM_PARAM, __( 'From', 'wp-lite-view-counter' ), (string) $period->from_param() );
-		echo '<span aria-hidden="true">' . esc_html__( 'to', 'wp-lite-view-counter' ) . '</span>';
-		$input( ViewsRequest::TO_PARAM, __( 'To', 'wp-lite-view-counter' ), (string) $period->to_param() );
-		echo '<button type="submit" class="button">' . esc_html__( 'Go', 'wp-lite-view-counter' ) . '</button></form>';
-	}
-
-	/**
-	 * Month and Year choices, oldest first, as `YYYY-MM` / `YYYY` => label. Years run from the earlier of
-	 * the history start and the first published counted post, through this year (months: through this month);
-	 * the chosen bounds are always included, even outside that.
-	 *
-	 * @param string[] $chosen
-	 * @return array<string, string>
-	 */
-	private function bound_options( Unit $unit, array $chosen ): array {
+	/** The earlier of the history start, the first published counted post and this year (Month and Year menus). */
+	private function first_year(): int {
 		$first = (int) substr( $this->today->sql(), 0, 4 );
 		if ( null !== $this->history_start ) {
 			$first = min( $first, (int) substr( $this->history_start->sql(), 0, 4 ) );
@@ -235,28 +190,7 @@ final class ViewsTable extends \WP_List_Table {
 			$first = min( $first, (int) $m[1] );
 		}
 
-		$values = array();
-		foreach ( range( $first, (int) substr( $this->today->sql(), 0, 4 ) ) as $year ) {
-			if ( Unit::Year === $unit ) {
-				$values[] = (string) $year;
-				continue;
-			}
-			foreach ( range( 1, 12 ) as $month ) {
-				$value = sprintf( '%04d-%02d', $year, $month );
-				if ( $value <= substr( $this->today->sql(), 0, 7 ) ) {
-					$values[] = $value;
-				}
-			}
-		}
-		$values = array_values( array_unique( array_merge( $values, array_filter( $chosen ) ) ) );
-		sort( $values );
-
-		$options = array();
-		foreach ( $values as $value ) {
-			$options[ $value ] = Unit::Year === $unit ? $value : (string) wp_date( 'F Y', (int) strtotime( $value . '-01 00:00:00 UTC' ), new \DateTimeZone( 'UTC' ) );
-		}
-
-		return $options;
+		return $first;
 	}
 
 	/** Names the range and the site timezone; only with a period (I.admin). */
@@ -288,15 +222,6 @@ final class ViewsTable extends \WP_List_Table {
 				$name
 			)
 		) . '</p>';
-	}
-
-	/** @param array<string, string> $base */
-	private function step( Period $target, string $arrow, string $word, bool $disabled, array $base ): string {
-		$label = $word . ': ' . $target->label();
-		if ( $disabled ) {
-			return sprintf( '<span class="button disabled" aria-disabled="true" aria-label="%1$s" title="%1$s">%2$s</span>', esc_attr( $label ), esc_html( $arrow ) );
-		}
-		return sprintf( '<a class="button" href="%s" aria-label="%3$s" title="%3$s">%2$s</a>', esc_url( add_query_arg( $base + $this->period_args( $target ), admin_url( 'index.php' ) ) ), esc_html( $arrow ), esc_attr( $label ) );
 	}
 
 	private function period_notes(): void {
@@ -403,11 +328,17 @@ final class ViewsTable extends \WP_List_Table {
 			$actions['edit'] = sprintf( '<a href="%s">%s</a>', esc_url( $edit ), esc_html__( 'Edit', 'wp-lite-view-counter' ) );
 		}
 		$actions['view'] = sprintf( '<a href="%s">%s</a>', esc_url( (string) get_permalink( $item ) ), esc_html__( 'View', 'wp-lite-view-counter' ) );
-		$history         = array( 'page' => AdminPage::SLUG, 'lvc_post' => (string) $item->ID, 'orderby' => $this->request->sort->value, 'order' => $this->request->order->value ) + $this->request->url_args();
-		if ( $this->request->paged > 1 ) {
-			$history['paged'] = (string) $this->request->paged;
+		$tab             = HistoryView::for_unit( $this->request->period->unit );
+		$history         = array( 'page' => AdminPage::SLUG, HistoryRequest::POST_PARAM => (string) $item->ID, HistoryRequest::VIEW_PARAM => $tab->value );
+		if ( $this->in_period() ) {
+			$history[ ViewsRequest::FROM_PARAM ] = (string) $this->request->period->from_param();
+			$history[ ViewsRequest::TO_PARAM ]   = (string) $this->request->period->to_param();
 		}
-		$actions['history'] = sprintf( '<a href="%s">%s</a>', esc_url( add_query_arg( $history, admin_url( 'index.php' ) ) ), esc_html__( 'History', 'wp-lite-view-counter' ) );
+		$back = http_build_query( $this->request->back_args() );
+		if ( '' !== $back ) {
+			$history[ HistoryRequest::BACK_PARAM ] = $back;
+		}
+		$actions['history'] = sprintf( '<a href="%s">%s</a>', esc_url( PeriodBar::url( $history ) ), esc_html__( 'History', 'wp-lite-view-counter' ) );
 
 		return $this->row_actions( $actions );
 	}

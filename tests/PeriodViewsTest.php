@@ -339,13 +339,22 @@ final class PeriodViewsTest extends WP_UnitTestCase {
 		$this->assertMatchesRegularExpression( '#<span class="button disabled"[^>]*aria-label="Previous: 2021–2023"#', $html );
 	}
 
-	public function test_history_row_action_keeps_the_list_params(): void {
+	public function test_history_row_action_opens_the_tab_of_the_period_and_keeps_the_list_in_lvc_back(): void {
 		$this->fixture();
 		$html = $this->render( self::DEC + array( 'orderby' => 'title' ) );
 
-		$this->assertMatchesRegularExpression( '#<span class=.history.><a href="[^"]*lvc_post=\d+[^"]*lvc_period=month[^"]*lvc_from=2026-12[^"]*">History</a>#', $html );
-		$this->assertMatchesRegularExpression( '#<span class=.history.><a href="[^"]*orderby=title#', $html );
-		$this->assertMatchesRegularExpression( '#<span class=.history.><a href="[^"]*lvc_post=\d+#', $this->render( array() ), 'also on the all-time list' );
+		preg_match( '#<span class=.history.><a href="([^"]*)">History</a>#', $html, $m );
+		parse_str( (string) wp_parse_url( html_entity_decode( $m[1] ), PHP_URL_QUERY ), $args );
+		$this->assertMatchesRegularExpression( '/^\d+$/', $args['lvc_post'] );
+		$this->assertSame( array( 'monthly', '2026-12', '2026-12' ), array( $args['lvc_view'], $args['lvc_from'], $args['lvc_to'] ) );
+		parse_str( $args['lvc_back'], $back );
+		$this->assertSame( array( 'lvc_period' => 'month', 'lvc_from' => '2026-12', 'lvc_to' => '2026-12', 'orderby' => 'title' ), $back );
+
+		preg_match( '#<span class=.history.><a href="([^"]*)">History</a>#', $this->render( array() ), $all );
+		parse_str( (string) wp_parse_url( html_entity_decode( $all[1] ), PHP_URL_QUERY ), $all_args );
+		$this->assertSame( array( 'lvc-views', 'daily' ), array( $all_args['page'], $all_args['lvc_view'] ?? 'daily' ), 'All time: the tab defaults, no range' );
+		$this->assertArrayNotHasKey( 'lvc_from', $all_args );
+		$this->assertArrayNotHasKey( 'lvc_back', $all_args, 'an untouched list has nothing to keep' );
 	}
 
 	public function test_garbage_period_params_render_the_current_period(): void {
