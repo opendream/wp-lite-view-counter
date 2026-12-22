@@ -75,3 +75,53 @@ test( 'View counts page: search from page 2 returns to page 1, one toggle button
 	await expect( page ).toHaveURL( /paged=2/ );
 	await expect( page.locator( 'table.wp-list-table tbody tr' ) ).toHaveCount( 2 );
 } );
+
+// I.admin Period (v1.1): the list ranked by views in a Month range and in a Day range across a month edge.
+test( 'View counts page: period list, Month range and Day range across a month edge', async ( { page }, testInfo ) => {
+	const tag = randomBytes( 3 ).toString( 'hex' );
+	const title = ( n ) => `lvc period ${ tag } ${ n }`;
+	const script = `$days = array( 1 => array( '2026-11-28' => 1, '2026-11-30' => 2, '2026-12-01' => 4 ), 2 => array( '2026-12-03' => 10, '2026-12-04' => 100 ), 3 => array() );`
+		+ ` foreach ( $days as $n => $rows ) { $id = wp_insert_post( array( 'post_title' => 'lvc period ${ tag } ' . $n, 'post_status' => 'publish' ) ); $tally = new LVC\\Tally(); foreach ( $rows as $day => $views ) { $tally->add( $id, LVC\\Day::from_sql( $day ), $views ); } LVC\\counts_writer()->write( $tally ); }`;
+	wp( 'eval', script );
+	wp( 'user', 'update', 'admin', `--user_pass=${ PASSWORD }` );
+
+	await page.setViewportSize( { width: 1280, height: 900 } );
+	await page.goto( '/wp-login.php' );
+	await page.fill( '#user_login', 'admin' );
+	await page.fill( '#user_pass', PASSWORD );
+	await page.click( '#wp-submit' );
+
+	const search = encodeURIComponent( `lvc period ${ tag }` );
+	const titles = () => page.locator( 'table.wp-list-table tbody .row-title' ).allTextContents();
+	const cells = () => page.locator( 'table.wp-list-table tbody td.column-period' ).allTextContents();
+	const shot = async ( name ) => {
+		await page.screenshot( { path: testInfo.outputPath( name ), fullPage: true } );
+		await page.screenshot( { path: `test-results/${ name }`, fullPage: true } );
+	};
+
+	await page.goto( `/wp-admin/index.php?page=lvc-views&lvc_period=month&lvc_from=2026-09&lvc_to=2026-12&s=${ search }` );
+	await expect( page.locator( 'th#period' ) ).toContainText( 'Views · Sep–Dec 2026' );
+	expect( await titles() ).toEqual( [ title( 2 ), title( 1 ), title( 3 ) ] );
+	expect( await cells() ).toEqual( [ '110', '7', '0' ] );
+	await expect( page.locator( 'th#imported' ) ).toHaveCount( 0 );
+	await shot( 'view-counts-month.png' );
+
+	await page.goto( `/wp-admin/index.php?page=lvc-views&lvc_period=day&lvc_from=2026-11-28&lvc_to=2026-12-03&s=${ search }` );
+	await expect( page.locator( 'th#period' ) ).toContainText( 'Views · 28 Nov – 3 Dec 2026' );
+	expect( await titles() ).toEqual( [ title( 2 ), title( 1 ), title( 3 ) ] );
+	expect( await cells() ).toEqual( [ '10', '7', '0' ] );
+	await shot( 'view-counts-day.png' );
+
+	await page.locator( 'ul.subsubsub a', { hasText: 'No views in' } ).click();
+	await expect( page ).toHaveURL( /lvc_has=none/ );
+	await expect( page ).toHaveURL( /lvc_period=day/ );
+
+	await page.goto( `/wp-admin/index.php?page=lvc-views&lvc_period=day&lvc_from=2026-11-28&lvc_to=2026-12-03&s=${ search }` );
+	await page.locator( 'a[aria-label^="Next"]' ).click();
+	await expect( page ).toHaveURL( /lvc_from=2026-12-04&lvc_to=2026-12-09/ );
+	await expect( page.locator( 'th#period' ) ).toContainText( 'Views · 4–9 Dec 2026' );
+	await page.locator( '.lvc-units a', { hasText: 'Month' } ).click();
+	await expect( page.locator( '#lvc-lvc_from' ) ).toHaveAttribute( 'type', 'month' );
+	await page.locator( '.lvc-units a', { hasText: 'All time' } ).click();
+	await expect( page.locator( 'th#imported' ) ).toHaveCount( 1 );
+} );
