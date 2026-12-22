@@ -33,7 +33,7 @@ final class SchemaTest extends WP_UnitTestCase {
 
 	private function drop_probe(): void {
 		global $wpdb;
-		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::TABLE . '`, `' . self::TABLE . '_days`, `' . self::TABLE . '_months`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::TABLE . '`, `' . self::TABLE . '_days`, `' . self::TABLE . '_months`, `' . self::TABLE . '_targets`, `' . self::TABLE . '_click_days`, `' . self::TABLE . '_click_months`' );
 	}
 
 	private function schema(): Schema {
@@ -99,7 +99,7 @@ final class SchemaTest extends WP_UnitTestCase {
 		$this->assertSame( self::TABLE . '_days', $schema->days_table() );
 		$this->assertSame( self::TABLE . '_months', $schema->months_table() );
 		$this->assertTrue( $schema->install() );
-		$this->assertSame( '2', Schema::VERSION );
+		$this->assertSame( '3', Schema::VERSION );
 
 		$days = $this->columns_of( $schema->days_table() );
 		$this->assertSame( array( 'day', 'post_id', 'views' ), array_keys( $days ) );
@@ -152,11 +152,117 @@ final class SchemaTest extends WP_UnitTestCase {
 		$this->assertTrue( $schema->ensure() );
 
 		$this->assertSame( 1, $seeded, 'upgrade never seeds' );
-		$this->assertSame( '2', get_option( Schema::OPTION ) );
+		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
 		$this->assertSame( '42', $wpdb->get_var( 'SELECT total FROM `' . self::TABLE . '` WHERE post_id = 9' ) );
 		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->days_table() . '`' ) );
 		$this->assertSame( '0', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->months_table() . '`' ) );
 		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
+	}
+
+	public function test_install_creates_click_tables(): void {
+		$schema = $this->schema();
+
+		$this->assertSame( self::TABLE . '_targets', $schema->targets_table() );
+		$this->assertSame( self::TABLE . '_click_days', $schema->click_days_table() );
+		$this->assertSame( self::TABLE . '_click_months', $schema->click_months_table() );
+		$this->assertTrue( $schema->install() );
+
+		$targets = $this->columns_of( $schema->targets_table() );
+		$this->assertSame( array( 'target', 'kind', 'url', 'clicks' ), array_keys( $targets ) );
+		$this->assertSame( 'binary(16)', $targets['target']['Type'] );
+		$this->assertSame( 'tinyint unsigned', $targets['kind']['Type'] );
+		$this->assertSame( 'varchar(2048)', $targets['url']['Type'] );
+		$this->assertSame( 'bigint unsigned', $targets['clicks']['Type'] );
+		$this->assertSame(
+			array( 'PRIMARY' => array( 'target' ), 'clicks' => array( 'clicks' ) ),
+			$this->indexes_of( $schema->targets_table() )
+		);
+
+		$days = $this->columns_of( $schema->click_days_table() );
+		$this->assertSame( array( 'day', 'target', 'post_id', 'clicks' ), array_keys( $days ) );
+		$this->assertSame( 'date', $days['day']['Type'] );
+		$this->assertSame( 'binary(16)', $days['target']['Type'] );
+		$this->assertSame( 'bigint unsigned', $days['post_id']['Type'] );
+		$this->assertSame( 'int unsigned', $days['clicks']['Type'] );
+		$this->assertSame(
+			array(
+				'PRIMARY'    => array( 'target', 'post_id', 'day' ),
+				'day_target' => array( 'day', 'target', 'clicks' ),
+				'post_day'   => array( 'post_id', 'day', 'target', 'clicks' ),
+			),
+			$this->indexes_of( $schema->click_days_table() )
+		);
+
+		$months = $this->columns_of( $schema->click_months_table() );
+		$this->assertSame( array( 'month', 'target', 'post_id', 'clicks' ), array_keys( $months ) );
+		$this->assertSame( 'date', $months['month']['Type'] );
+		$this->assertSame( 'bigint unsigned', $months['clicks']['Type'] );
+		$this->assertSame(
+			array(
+				'PRIMARY'      => array( 'target', 'post_id', 'month' ),
+				'month_target' => array( 'month', 'target', 'clicks' ),
+				'post_month'   => array( 'post_id', 'month', 'target', 'clicks' ),
+			),
+			$this->indexes_of( $schema->click_months_table() )
+		);
+	}
+
+	public function test_real_schema_has_click_tables(): void {
+		global $wpdb;
+		$tables = $wpdb->get_col( 'SHOW TABLES' );
+
+		foreach ( array( LVC\schema()->targets_table(), LVC\schema()->click_days_table(), LVC\schema()->click_months_table() ) as $table ) {
+			$this->assertContains( $table, $tables );
+		}
+		$this->assertSame( $wpdb->prefix . 'lite_view_counts_targets', LVC\schema()->targets_table() );
+	}
+
+	public function test_upgrade_from_marker_2_creates_click_tables_without_seeding(): void {
+		global $wpdb;
+		$seeded = 0;
+		$schema = new Schema(
+			$wpdb,
+			self::TABLE,
+			static function () use ( &$seeded ): bool {
+				++$seeded;
+				return true;
+			}
+		);
+		$this->assertTrue( $schema->install() );
+		$this->assertSame( 1, $seeded );
+
+		$wpdb->query( 'DROP TABLE `' . $schema->targets_table() . '`, `' . $schema->click_days_table() . '`, `' . $schema->click_months_table() . '`' );
+		$wpdb->query( 'INSERT INTO `' . self::TABLE . '` (post_id, initial_value, views) VALUES (9, 40, 2)' );
+		$wpdb->query( 'INSERT INTO `' . $schema->days_table() . "` (`day`, post_id, views) VALUES ('2026-12-01', 9, 2)" );
+		update_option( Schema::OPTION, '2' );
+
+		$this->assertTrue( $schema->ensure() );
+
+		$this->assertSame( 1, $seeded, 'upgrade never seeds (V38)' );
+		$this->assertSame( '3', get_option( Schema::OPTION ) );
+		foreach ( array( $schema->targets_table(), $schema->click_days_table(), $schema->click_months_table() ) as $table ) {
+			$this->assertSame( '0', $wpdb->get_var( "SELECT COUNT(*) FROM `{$table}`" ), $table );
+		}
+		$this->assertSame( '42', $wpdb->get_var( 'SELECT total FROM `' . self::TABLE . '` WHERE post_id = 9' ), 'view tables untouched' );
+		$this->assertSame( '1', $wpdb->get_var( 'SELECT COUNT(*) FROM `' . $schema->days_table() . '`' ) );
+		$this->assertSame( '', (string) file_get_contents( $this->log_file ) );
+	}
+
+	public function test_click_table_failure_leaves_marker_unset_then_retries(): void {
+		$break = static fn ( string $q ): string => str_contains( $q, self::TABLE . '_targets' ) && str_starts_with( ltrim( $q ), 'CREATE' )
+			? 'CREATE TABLE `' . self::TABLE . '_targets` (broken'
+			: $q;
+		add_filter( 'query', $break );
+
+		ob_start();
+		$this->assertFalse( $this->schema()->ensure() );
+		$this->assertSame( '', ob_get_clean() );
+		$this->assertFalse( get_option( Schema::OPTION ) );
+		$this->assertStringContainsString( '[lvc] schema install failed for ' . self::TABLE . '_targets', (string) file_get_contents( $this->log_file ) );
+
+		remove_filter( 'query', $break );
+		$this->assertTrue( $this->schema()->ensure() );
+		$this->assertSame( Schema::VERSION, get_option( Schema::OPTION ) );
 	}
 
 	public function test_history_table_failure_leaves_marker_unset_then_retries(): void {

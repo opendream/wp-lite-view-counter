@@ -6,15 +6,15 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * Creates the counts table and the two history tables `_days` and `_months` (C7), and records
- * the install marker (I.schema, V15).
+ * Creates the counts table, the two history tables `_days` and `_months` (C7) and the three click tables
+ * `_targets`, `_click_days` and `_click_months` (C26), and records the install marker (I.schema, V15).
  *
  * `total` is a stored generated column where the server supports it; otherwise a
  * plain indexed column that every writer must keep equal to `initial_value + views` (V5).
  */
 final class Schema {
 
-	public const VERSION = '2';
+	public const VERSION = '3';
 	public const OPTION  = 'lvc_schema_version';
 
 	private \wpdb $db;
@@ -44,6 +44,18 @@ final class Schema {
 		return $this->table . '_months';
 	}
 
+	public function targets_table(): string {
+		return $this->table . '_targets';
+	}
+
+	public function click_days_table(): string {
+		return $this->table . '_click_days';
+	}
+
+	public function click_months_table(): string {
+		return $this->table . '_click_months';
+	}
+
 	/** Installs unless the saved marker already matches. Hooked on `plugins_loaded`. */
 	public function ensure(): bool {
 		if ( self::VERSION === get_option( self::OPTION ) ) {
@@ -68,6 +80,9 @@ final class Schema {
 			$this->table          => $this->create_sql( $generated ),
 			$this->days_table()   => $this->create_days_sql(),
 			$this->months_table() => $this->create_months_sql(),
+			$this->targets_table()      => $this->create_targets_sql(),
+			$this->click_days_table()   => $this->create_click_days_sql(),
+			$this->click_months_table() => $this->create_click_months_sql(),
 		) as $name => $sql ) {
 			$created = $this->db->query( $sql );
 			if ( false === $created || ! $this->table_exists( $name ) ) {
@@ -146,9 +161,44 @@ final class Schema {
 		) {$this->db->get_charset_collate()}";
 	}
 
-	/** Works for temporary tables too, which `SHOW TABLES` does not list. */
+	private function create_targets_sql(): string {
+		return "CREATE TABLE IF NOT EXISTS `{$this->targets_table()}` (
+			target BINARY(16) NOT NULL,
+			kind TINYINT UNSIGNED NOT NULL,
+			url VARCHAR(2048) NOT NULL,
+			clicks BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			PRIMARY KEY  (target),
+			KEY clicks (clicks)
+		) {$this->db->get_charset_collate()}";
+	}
+
+	private function create_click_days_sql(): string {
+		return "CREATE TABLE IF NOT EXISTS `{$this->click_days_table()}` (
+			`day` DATE NOT NULL,
+			target BINARY(16) NOT NULL,
+			post_id BIGINT UNSIGNED NOT NULL,
+			clicks INT UNSIGNED NOT NULL DEFAULT 0,
+			PRIMARY KEY  (target, post_id, `day`),
+			KEY day_target (`day`, target, clicks),
+			KEY post_day (post_id, `day`, target, clicks)
+		) {$this->db->get_charset_collate()}";
+	}
+
+	private function create_click_months_sql(): string {
+		return "CREATE TABLE IF NOT EXISTS `{$this->click_months_table()}` (
+			`month` DATE NOT NULL,
+			target BINARY(16) NOT NULL,
+			post_id BIGINT UNSIGNED NOT NULL,
+			clicks BIGINT UNSIGNED NOT NULL DEFAULT 0,
+			PRIMARY KEY  (target, post_id, `month`),
+			KEY month_target (`month`, target, clicks),
+			KEY post_month (post_id, `month`, target, clicks)
+		) {$this->db->get_charset_collate()}";
+	}
+
+	/** Works for temporary tables too, which `SHOW TABLES` does not list. Any column will do: not every table has `post_id`. */
 	private function table_exists( string $table ): bool {
-		return null !== $this->db->get_row( "SHOW COLUMNS FROM `{$table}` LIKE 'post_id'" );
+		return null !== $this->db->get_row( "SHOW COLUMNS FROM `{$table}`" );
 	}
 }
 

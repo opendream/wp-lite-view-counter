@@ -68,7 +68,7 @@ final class FlushTest extends WP_UnitTestCase {
 
 	private function drop_probe(): void {
 		global $wpdb;
-		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`, `' . self::PROBE . '_days`, `' . self::PROBE . '_months`' );
+		$wpdb->query( 'DROP TABLE IF EXISTS `' . self::PROBE . '`, `' . self::PROBE . '_days`, `' . self::PROBE . '_months`, `' . self::PROBE . '_targets`, `' . self::PROBE . '_click_days`, `' . self::PROBE . '_click_months`' );
 	}
 
 	private static function is_counts_upsert( string $q ): bool {
