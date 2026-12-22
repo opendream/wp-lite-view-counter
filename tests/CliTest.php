@@ -3,14 +3,18 @@ declare(strict_types=1);
 
 use LVC\Cli;
 use LVC\Config;
+use LVC\CountsWriter;
 use LVC\Flusher;
 use LVC\Importer;
 use LVC\RedisBuffer;
 
 require_once __DIR__ . '/stubs/wp-cli.php';
+require_once __DIR__ . '/support/IsolatesPluginTables.php';
 
 /** Real Redis (db 15) and MySQL; WP_CLI output captured by the stub. */
 final class CliTest extends WP_UnitTestCase {
+
+	use IsolatesPluginTables;
 
 	private const KEYS = array( RedisBuffer::PENDING, Flusher::FLUSHING, Flusher::LOCK );
 
@@ -24,6 +28,7 @@ final class CliTest extends WP_UnitTestCase {
 
 	public function set_up(): void {
 		parent::set_up();
+		$this->empty_plugin_tables();
 		$this->own = new Redis();
 		$this->own->connect( self::host(), 6379, 1.0 );
 		$this->own->select( 15 );
@@ -43,6 +48,7 @@ final class CliTest extends WP_UnitTestCase {
 		@unlink( $this->log_file );
 		wp_clear_scheduled_hook( 'lvc_flush' );
 		parent::tear_down();
+		$this->empty_plugin_tables();
 	}
 
 	private static function host(): string {
@@ -55,7 +61,7 @@ final class CliTest extends WP_UnitTestCase {
 		$constants += array( 'LVC_REDIS_HOST' => self::host() );
 		$config     = new Config( static fn ( string $n ): mixed => $constants[ $n ] ?? null, true );
 		$buffer     = new RedisBuffer( $config );
-		return new Cli( $config, $buffer, new Flusher( $config, $buffer, $wpdb, LVC\schema() ), LVC\importer(), LVC\schema(), $wpdb );
+		return new Cli( $config, $buffer, new Flusher( $config, $buffer, new CountsWriter( $wpdb, LVC\schema() ) ), LVC\importer(), LVC\schema(), $wpdb );
 	}
 
 	/** @return string[] lines of one kind */

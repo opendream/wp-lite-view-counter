@@ -10,9 +10,10 @@ defined( 'ABSPATH' ) || exit;
  *
  * One run at a time under `lvc:flush_lock` (V10). A leftover `lvc:flushing` from a run that
  * stopped early is drained first, then `lvc:pending` is moved aside with RENAMENX and drained (V11).
- * Each batch of at most 500 posts is one upsert and leaves Redis only after that upsert
- * succeeds; a failed upsert stops the run and leaves the rest for the next one (V12).
- * A crash between an upsert and its HDEL counts that batch twice (C10).
+ * Each batch of at most 500 fields is one transaction over counts, `_days` and `_months` (V26)
+ * and leaves Redis only after it commits; a failed batch rolls back, stops the run and leaves the
+ * rest for the next one (V12). A crash between a commit and its HDEL counts that batch twice in
+ * all three tables alike (C10).
  */
 final class Flusher {
 
@@ -28,15 +29,12 @@ final class Flusher {
 
 	private RedisBuffer $buffer;
 
-	private \wpdb $db;
+	private CountsWriter $writer;
 
-	private Schema $schema;
-
-	public function __construct( Config $config, RedisBuffer $buffer, \wpdb $db, Schema $schema ) {
+	public function __construct( Config $config, RedisBuffer $buffer, CountsWriter $writer ) {
 		$this->config = $config;
 		$this->buffer = $buffer;
-		$this->db     = $db;
-		$this->schema = $schema;
+		$this->writer = $writer;
 	}
 
 	/**
@@ -99,7 +97,7 @@ final class Flusher {
 	}
 
 	/**
-	 * Writes `lvc:flushing` to MySQL batch by batch, removing each batch after its upsert.
+	 * Writes `lvc:flushing` to MySQL batch by batch, removing each batch after it commits.
 	 *
 	 * @param array<int, int> $written Totals added so far, keyed by post id; updated in place.
 	 * @return bool True when `lvc:flushing` is fully drained.
@@ -111,14 +109,15 @@ final class Flusher {
 			return false;
 		}
 
-		$counts = array();
-		$bad    = array();
+		$valid = array();
+		$bad   = array();
 		foreach ( $all as $field => $count ) {
 			// phpredis returns numeric fields as int keys; Redis wants strings back.
-			$field = (string) $field;
-			$count = (string) $count;
-			if ( ctype_digit( $field ) && (int) $field > 0 && ctype_digit( $count ) && (int) $count > 0 ) {
-				$counts[ (int) $field ] = (int) $count;
+			$field   = (string) $field;
+			$count   = (string) $count;
+			$decoded = Field::decode( $field );
+			if ( null !== $decoded && ctype_digit( $count ) && (int) $count > 0 ) {
+				$valid[] = array( $field, $decoded[0], $decoded[1], (int) $count );
 			} else {
 				$bad[] = $field;
 			}
@@ -128,47 +127,23 @@ final class Flusher {
 			$redis->hDel( self::FLUSHING, ...$bad );
 		}
 
-		foreach ( array_chunk( $counts, self::BATCH, true ) as $batch ) {
-			if ( ! $this->upsert( $batch ) ) {
+		foreach ( array_chunk( $valid, self::BATCH ) as $batch ) {
+			$tally = new Tally();
+			foreach ( $batch as [ , $post_id, $day, $views ] ) {
+				$tally->add( $post_id, $day, $views );
+			}
+			if ( ! $this->writer->write( $tally ) ) {
+				self::log( sprintf( 'batch of %d fields failed, rest left for the next run', count( $batch ) ) );
 				return false;
 			}
-			$fields = array_map( 'strval', array_keys( $batch ) );
-			if ( false === $redis->hDel( self::FLUSHING, ...$fields ) ) {
+			if ( false === $redis->hDel( self::FLUSHING, ...array_column( $batch, 0 ) ) ) {
 				// Already in MySQL: the next run would count this batch again (C10).
-				self::log( 'HDEL failed after upsert: ' . ( $redis->getLastError() ?? 'unknown error' ) );
+				self::log( 'HDEL failed after commit: ' . ( $redis->getLastError() ?? 'unknown error' ) );
 				return false;
 			}
-			foreach ( $batch as $post_id => $views ) {
+			foreach ( $tally->per_post() as $post_id => $views ) {
 				$written[ $post_id ] = ( $written[ $post_id ] ?? 0 ) + $views;
 			}
-		}
-		return true;
-	}
-
-	/**
-	 * One statement for the whole batch (C8). In fallback mode `total` is set before `views` (V5; see Direct).
-	 *
-	 * @param array<int, int> $batch post_id → views to add
-	 */
-	private function upsert( array $batch ): bool {
-		$table     = $this->schema->table();
-		$generated = $this->schema->total_is_generated();
-		$rows      = array();
-		foreach ( $batch as $post_id => $views ) {
-			$rows[] = $generated ? sprintf( '(%d,%d)', $post_id, $views ) : sprintf( '(%d,%d,%d)', $post_id, $views, $views );
-		}
-		$sql = $generated
-			? "INSERT INTO `{$table}` (post_id, views) VALUES " . implode( ',', $rows ) . ' ON DUPLICATE KEY UPDATE views = views + VALUES(views)'
-			: "INSERT INTO `{$table}` (post_id, views, total) VALUES " . implode( ',', $rows ) . ' ON DUPLICATE KEY UPDATE total = initial_value + views + VALUES(views), views = views + VALUES(views)';
-
-		$suppressed = $this->db->suppress_errors( true );
-		$result     = $this->db->query( $sql );
-		$error      = $this->db->last_error;
-		$this->db->suppress_errors( $suppressed );
-
-		if ( false === $result ) {
-			self::log( sprintf( 'upsert of %d posts failed, rest left for the next run: %s', count( $batch ), $error ) );
-			return false;
 		}
 		return true;
 	}
@@ -200,9 +175,5 @@ function schedule_flush(): void {
 function flusher(): Flusher {
 	static $flusher = null;
 
-	if ( null === $flusher ) {
-		global $wpdb;
-		$flusher = new Flusher( config(), redis_buffer(), $wpdb, schema() );
-	}
-	return $flusher;
+	return $flusher ??= new Flusher( config(), redis_buffer(), counts_writer() );
 }

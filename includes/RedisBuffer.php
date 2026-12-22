@@ -6,7 +6,7 @@ namespace LVC;
 defined( 'ABSPATH' ) || exit;
 
 /**
- * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id> 1` in the plugin's own db (V8, V9).
+ * `redis` buffer (I.redis): one view is one `HINCRBY lvc:pending <id>:<YYYYMMDD> 1` in the plugin's own db (V8, V9).
  *
  * Any failure (connect, AUTH, SELECT, a command returning false, a RedisException) makes `add()`
  * return false so the caller writes the view with `direct`; nothing is ever written before
@@ -40,8 +40,8 @@ final class RedisBuffer {
 		$this->factory = $factory ?? static fn (): \Redis => new \Redis();
 	}
 
-	/** Adds one view to `lvc:pending`. False when the view must go `direct`. */
-	public function add( int $post_id ): bool {
+	/** Adds one view on `$day` to `lvc:pending`. False when the view must go `direct`. */
+	public function add( int $post_id, Day $day ): bool {
 		if ( $post_id <= 0 ) {
 			return false;
 		}
@@ -51,7 +51,7 @@ final class RedisBuffer {
 		}
 
 		try {
-			$result = $redis->hIncrBy( self::PENDING, (string) $post_id, 1 );
+			$result = $redis->hIncrBy( self::PENDING, Field::encode( $post_id, $day ), 1 );
 		} catch ( \RedisException $e ) {
 			$this->fail( 'HINCRBY failed: ' . $e->getMessage(), true );
 			return false;
