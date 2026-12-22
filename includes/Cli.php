@@ -212,10 +212,10 @@ final class Cli {
 
 		$suppressed = $this->db->suppress_errors( true );
 		$rows       = $this->db->get_var( "SELECT COUNT(*) FROM `{$this->schema->table()}`" );
-		$start      = $this->db->get_var( "SELECT MIN(`day`) FROM `{$this->schema->days_table()}`" );
+		$start      = ( new History( $this->db, $this->schema ) )->start();
 		$this->db->suppress_errors( $suppressed );
 		$r['rows']          = null === $rows ? null : (int) $rows;
-		$r['history_start'] = null === $start ? null : (string) $start;
+		$r['history_start'] = $start?->sql();
 
 		return $r;
 	}

@@ -75,6 +75,28 @@ final class Period {
 		return null === $day_start || null === $day_end ? $this : new self( $this->unit, $day_start, $day_end );
 	}
 
+	/** The last `$n` days of a Day range, ending at `end`; the range itself when it is not longer (I.history cap). */
+	public function last_days( int $n ): self {
+		if ( Unit::Day !== $this->unit || null === $this->start || null === $this->end ) {
+			return $this;
+		}
+		$start = $this->date( $this->end )->modify( sprintf( '-%d days', max( 0, $n - 1 ) ) );
+		if ( $start <= $this->date( $this->start ) ) {
+			return $this;
+		}
+
+		return new self( $this->unit, Day::from_sql( $start->format( 'Y-m-d' ) ) ?? $this->start, $this->end );
+	}
+
+	/** Calendar days from `start` to `end` inclusive; 0 for All. */
+	public function days(): int {
+		if ( null === $this->start || null === $this->end ) {
+			return 0;
+		}
+
+		return (int) $this->date( $this->start )->diff( $this->date( $this->end ) )->days + 1;
+	}
+
 	/** `lvc_from` in the unit's form; null for All. */
 	public function from_param(): ?string {
 		return null === $this->start ? null : self::param( $this->unit, $this->start );
