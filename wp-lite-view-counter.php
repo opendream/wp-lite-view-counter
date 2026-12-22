@@ -36,6 +36,7 @@ require_once __DIR__ . '/includes/Ordering.php';
 require_once __DIR__ . '/includes/Period.php';
 require_once __DIR__ . '/includes/PeriodViews.php';
 require_once __DIR__ . '/includes/History.php';
+require_once __DIR__ . '/includes/ClickHistory.php';
 require_once __DIR__ . '/includes/PeriodBar.php';
 require_once __DIR__ . '/includes/HistoryPage.php';
 require_once __DIR__ . '/includes/Endpoint.php';

@@ -166,26 +166,12 @@ final class ClicksTable extends \WP_List_Table {
 
 	/** @param object{kind: string, url: string, clicks: string, period_clicks: string} $item */
 	protected function column_target( $item ): string {
-		$url    = (string) $item->url;
-		$parts  = wp_parse_url( $url );
-		$is_file = ClickKind::File->value === (int) $item->kind;
-		$path   = is_array( $parts ) ? (string) ( $parts['path'] ?? '' ) : '';
-		if ( $is_file ) {
-			$name = basename( rawurldecode( $path ) );
-			$text = '' === $name ? $url : $name;
-			$rel  = '';
-		} else {
-			$host = is_array( $parts ) ? (string) ( $parts['host'] ?? '' ) : '';
-			$text = '' === $host ? $url : $host . $path;
-			$rel  = ' target="_blank" rel="noopener noreferrer"';
-		}
-
-		return sprintf( '<strong><a class="row-title" href="%s" title="%s"%s>%s</a></strong>', esc_url( $url, array( 'http', 'https' ) ), esc_attr( $url ), $rel, esc_html( $text ) );
+		return TargetLabel::html( ClickKind::tryFrom( (int) $item->kind ) ?? ClickKind::Link, (string) $item->url, true );
 	}
 
 	/** @param object{kind: string} $item */
 	protected function column_kind( $item ): string {
-		return esc_html( ClickKind::File->value === (int) $item->kind ? __( 'File', 'wp-lite-view-counter' ) : __( 'Link', 'wp-lite-view-counter' ) );
+		return esc_html( TargetLabel::kind_name( ClickKind::tryFrom( (int) $item->kind ) ?? ClickKind::Link ) );
 	}
 
 	/** @param object{period_clicks: string} $item */

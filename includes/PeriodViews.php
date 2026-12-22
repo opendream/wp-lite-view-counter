@@ -28,7 +28,8 @@ final class PeriodViews {
 		return new self( $schema->click_days_table(), $schema->click_months_table(), 'target', 'clicks' );
 	}
 
-	public function sql( Period $period ): string {
+	/** @param int|null $post_id Only the clicks or views of this source post (served by `post_day` / `post_month`). */
+	public function sql( Period $period, ?int $post_id = null ): string {
 		$start = $period->start;
 		$end   = $period->end;
 		if ( null === $start || null === $end ) {
@@ -37,24 +38,24 @@ final class PeriodViews {
 
 		$pieces = array();
 		if ( Unit::Day !== $period->unit ) {
-			$pieces[] = $this->months( $start, $end );
+			$pieces[] = $this->months( $start, $end, $post_id );
 		} elseif ( $start->month_sql() === $end->month_sql() ) {
 			$pieces[] = $start->is_first_of_month() && $end->is_last_of_month()
-				? $this->months( $start, $end )
-				: $this->days( $start, $end );
+				? $this->months( $start, $end, $post_id )
+				: $this->days( $start, $end, $post_id );
 		} else {
 			$whole_from = $start->first_of_month();
 			$whole_to   = $end->first_of_month();
 			if ( ! $start->is_first_of_month() ) {
-				$pieces[]   = $this->days( $start, $start->last_of_month() );
+				$pieces[]   = $this->days( $start, $start->last_of_month(), $post_id );
 				$whole_from = $start->next_month();
 			}
 			if ( ! $end->is_last_of_month() ) {
-				$pieces[] = $this->days( $end->first_of_month(), $end );
+				$pieces[] = $this->days( $end->first_of_month(), $end, $post_id );
 				$whole_to = $end->previous_month();
 			}
 			if ( ! $whole_from->after( $whole_to ) ) {
-				$pieces[] = $this->months( $whole_from, $whole_to );
+				$pieces[] = $this->months( $whole_from, $whole_to, $post_id );
 			}
 		}
 
@@ -63,11 +64,15 @@ final class PeriodViews {
 			: "SELECT {$this->key}, SUM(v) AS v FROM (" . implode( ' UNION ALL ', $pieces ) . ") pieces GROUP BY {$this->key}";
 	}
 
-	private function days( Day $from, Day $to ): string {
-		return "SELECT {$this->key}, SUM({$this->count}) AS v FROM `{$this->days_table}` WHERE `day` BETWEEN '{$from->sql()}' AND '{$to->sql()}' GROUP BY {$this->key}";
+	private function days( Day $from, Day $to, ?int $post_id ): string {
+		return "SELECT {$this->key}, SUM({$this->count}) AS v FROM `{$this->days_table}` WHERE `day` BETWEEN '{$from->sql()}' AND '{$to->sql()}'{$this->post_clause( $post_id )} GROUP BY {$this->key}";
 	}
 
-	private function months( Day $from, Day $to ): string {
-		return "SELECT {$this->key}, SUM({$this->count}) AS v FROM `{$this->months_table}` WHERE `month` BETWEEN '{$from->month_sql()}' AND '{$to->month_sql()}' GROUP BY {$this->key}";
+	private function months( Day $from, Day $to, ?int $post_id ): string {
+		return "SELECT {$this->key}, SUM({$this->count}) AS v FROM `{$this->months_table}` WHERE `month` BETWEEN '{$from->month_sql()}' AND '{$to->month_sql()}'{$this->post_clause( $post_id )} GROUP BY {$this->key}";
+	}
+
+	private function post_clause( ?int $post_id ): string {
+		return null === $post_id ? '' : ' AND post_id = ' . $post_id;
 	}
 }
