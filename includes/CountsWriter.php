@@ -47,8 +47,8 @@ final class CountsWriter {
 	private function statements( Tally $tally ): array {
 		$sql = array( $this->counts_sql( $tally->per_post() ) );
 		if ( array() !== $tally->per_day() ) {
-			$sql[] = $this->history_sql( $this->schema->days_table(), 'day', $tally->per_day(), static fn ( Day $day ): string => $day->sql() );
-			$sql[] = $this->history_sql( $this->schema->months_table(), 'month', $tally->per_month(), static fn ( Day $day ): string => $day->month_sql() );
+			$sql[] = $this->history_sql( $this->schema->days_table(), 'day', $tally->per_day() );
+			$sql[] = $this->history_sql( $this->schema->months_table(), 'month', $tally->per_month() );
 		}
 		return $sql;
 	}
@@ -70,19 +70,12 @@ final class CountsWriter {
 			: "INSERT INTO `{$table}` (post_id, views, total) VALUES " . implode( ',', $rows ) . ' ON DUPLICATE KEY UPDATE total = initial_value + views + VALUES(views), views = views + VALUES(views)';
 	}
 
-	/**
-	 * @param array<string, array<int, int>> $per_period
-	 * @param \Closure(Day): string          $format     The Day's SQL value for this table
-	 */
-	private function history_sql( string $table, string $column, array $per_period, \Closure $format ): string {
+	/** @param array<string, array<int, int>> $per_period */
+	private function history_sql( string $table, string $column, array $per_period ): string {
 		$rows = array();
 		foreach ( $per_period as $date => $per_post ) {
-			$day = Day::from_sql( (string) $date );
-			if ( null === $day ) {
-				throw new \LogicException( 'Tally holds a date that is not a Day' );
-			}
 			foreach ( $per_post as $post_id => $views ) {
-				$rows[] = sprintf( "(%d,'%s',%d)", $post_id, $format( $day ), $views );
+				$rows[] = sprintf( "(%d,'%s',%d)", $post_id, $date, $views );
 			}
 		}
 		return "INSERT INTO `{$table}` (post_id, `{$column}`, views) VALUES " . implode( ',', $rows ) . ' ON DUPLICATE KEY UPDATE views = views + VALUES(views)';
