@@ -3,6 +3,14 @@ declare(strict_types=1);
 
 use LVC\Adapters\Powerkit;
 
+$GLOBALS['lvc_test_language'] = false;
+if ( ! function_exists( 'pll_current_language' ) ) {
+	/** Stands in for Polylang. False, as in Polylang, when no language is set. */
+	function pll_current_language(): string|false {
+		return $GLOBALS['lvc_test_language'];
+	}
+}
+
 /** Builds args the way Powerkit's Posts widget does and runs them through the adapter. */
 final class PowerkitAdapterTest extends WP_UnitTestCase {
 
@@ -17,6 +25,7 @@ final class PowerkitAdapterTest extends WP_UnitTestCase {
 
 	public function tear_down(): void {
 		remove_filter( 'query', array( $this, 'record' ) );
+		$GLOBALS['lvc_test_language'] = false;
 		parent::tear_down();
 	}
 
@@ -127,6 +136,24 @@ final class PowerkitAdapterTest extends WP_UnitTestCase {
 		$key            = Powerkit::key( $top );
 		$this->assertIsArray( get_transient( $key ) );
 		$this->assertEqualsWithDelta( time() + 900, (int) get_option( '_transient_timeout_' . $key ), 5 );
+	}
+
+	/** Polylang limits each query to the page's language, so one language must not reuse another's ids. */
+	public function test_each_language_has_its_own_cached_ranking(): void {
+		[ $a, $b ] = $this->posts( 2 );
+		$this->views( $a, 9 );
+		$no_english_posts = static fn ( string $where ): string => 'en' === $GLOBALS['lvc_test_language'] ? $where . ' AND 1=0' : $where;
+		add_filter( 'posts_where', $no_english_posts );
+
+		$GLOBALS['lvc_test_language'] = 'en';
+		$this->assertSame( array(), self::shown( self::widget_args() ) );
+		$GLOBALS['lvc_test_language'] = 'th';
+		$this->assertSame( array( $a, $b ), self::shown( self::widget_args() ) );
+		$GLOBALS['lvc_test_language'] = 'en';
+		$this->assertSame( array(), self::shown( self::widget_args() ) );
+		$this->assertCount( 2, $this->queries, 'one ranking per language, each cached' );
+
+		remove_filter( 'posts_where', $no_english_posts );
 	}
 
 	public function test_time_frame_stays_relative_text_and_limits_by_publish_date(): void {
