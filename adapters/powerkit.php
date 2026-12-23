@@ -92,9 +92,14 @@ final class Powerkit {
 		return $ids;
 	}
 
-	/** @param array<string, mixed> $top Widget args without exclusions. */
+	/**
+	 * Includes Polylang's page language, because Polylang limits the ranking query to it.
+	 *
+	 * @param array<string, mixed> $top Widget args without exclusions.
+	 */
 	public static function key( array $top ): string {
-		return self::PREFIX . md5( (string) wp_json_encode( $top ) );
+		$language = function_exists( 'pll_current_language' ) ? (string) pll_current_language() : '';
+		return self::PREFIX . md5( $language . wp_json_encode( $top ) );
 	}
 }
 
